@@ -246,7 +246,7 @@ public:
         case nl::FrameMonitor::State::Running:{
             const auto r=monitor.reading();
             if(r.pid&&r.stats.fps>0){
-                l.push_back(r.process);
+                l.push_back(r.kernel?r.process+L"  ·  mesure pilote":r.process); // Kernel events: Vulkan, OpenGL...
                 l.push_back(L"FPS  "+decimal(r.stats.fps,0)+L"    1 % bas  "+(r.stats.lowFps>0?decimal(r.stats.lowFps,0):std::wstring(L"–")));
                 l.push_back(L"Temps d'image  "+decimal(r.stats.frameMs,1)+L" ms");
             }else{l.push_back(L"Nullight");l.push_back(L"Aucun jeu détecté");}
@@ -689,12 +689,17 @@ int testFrameMonitor(){
     std::wstring command=L"\""+std::wstring(exe)+L"\" --test-present";
     STARTUPINFOW startup{};startup.cb=sizeof(startup);PROCESS_INFORMATION child{};
     if(!CreateProcessW(exe,command.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&startup,&child)){log<<"Child process failed.\n";return 1;}
-    double best=0;
-    for(int i=0;i<40;++i){std::this_thread::sleep_for(milliseconds(100));best=std::max(best,monitor.statsFor(child.dwProcessId).fps);}
+    double best=0,kernel=0;int gaps=0;
+    for(int i=0;i<40;++i){
+        std::this_thread::sleep_for(milliseconds(100));
+        const double fps=monitor.statsFor(child.dwProcessId,nl::FrameMonitor::Source::Api).fps;
+        if(i>=10&&i<30&&fps<=0)++gaps; // While the child presents, the reading must never drop out.
+        best=std::max(best,fps);kernel=std::max(kernel,monitor.statsFor(child.dwProcessId,nl::FrameMonitor::Source::Kernel).fps);
+    }
     WaitForSingleObject(child.hProcess,10000);DWORD code=1;GetExitCodeProcess(child.hProcess,&code);CloseHandle(child.hProcess);CloseHandle(child.hThread);
     monitor.stop();
-    log<<"Child exit code "<<code<<", best measured FPS "<<best<<"\n";
-    return code==0&&best>10?0:1;
+    log<<"Child exit code "<<code<<", DXGI FPS "<<best<<", dropouts "<<gaps<<"/20, kernel (Vulkan/OpenGL path) FPS "<<kernel<<"\n";
+    return code==0&&best>10&&gaps==0?0:1;
 }
 // Test: the overlay renders on the primary screen, ignores the mouse and asks to be
 // excluded from capture. Writes the result next to the executable.

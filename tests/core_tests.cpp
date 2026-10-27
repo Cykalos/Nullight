@@ -257,6 +257,7 @@ int main(int argc,char** argv){try{
         require(nl::frameStats(steady,steady.back()+3).fps==0,"stopped application reports zero");
         require(nl::frameStats(std::vector<double>{1.0},1.0).frames==0,"single present gives no rate");
         std::vector<double> few{0,.1,.2};s=nl::frameStats(few,.2);require(std::abs(s.fps-10)<1e-6&&s.lowFps==0,"low needs enough samples");
+        s=nl::frameStats(steady,steady.back()+1.5);require(std::abs(s.fps-120)<.5,"late batched delivery keeps the rate stable");
     }
     constexpr int iterations=20000;size_t consumed=0;
     const auto begin=std::chrono::steady_clock::now();
