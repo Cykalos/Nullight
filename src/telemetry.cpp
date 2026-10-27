@@ -5,6 +5,11 @@
 #include <cstring>
 #include <filesystem>
 
+// Flush timer in milliseconds (Windows 8+); missing from some SDK headers.
+#ifndef EVENT_TRACE_USE_MS_FLUSH_TIMER
+#define EVENT_TRACE_USE_MS_FLUSH_TIMER 0x00000010
+#endif
+
 namespace nl {
 namespace {
 constexpr wchar_t sessionName[] = L"NullightFrameMonitor";
