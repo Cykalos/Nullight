@@ -21,7 +21,14 @@ jobs:
         run: cmake -S . -B build -A x64
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --parallel 2>&1 | Tee-Object -FilePath build.log
+          $code = $LASTEXITCODE
+          # Surface compiler diagnostics as annotations (visible without the raw log).
+          Select-String -Path build.log -Pattern ': error C\d+' | Select-Object -First 20 | ForEach-Object { "::error title=Compiler::$($_.Line.Trim())" }
+          Select-String -Path build.log -Pattern ': warning C\d+' | Select-Object -First 20 | ForEach-Object { "::warning title=Compiler::$($_.Line.Trim())" }
+          exit $code
 
       - name: Test
         # GPU tests use the WARP software rasterizer, so no physical GPU is needed.
