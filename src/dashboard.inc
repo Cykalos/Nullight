@@ -4,7 +4,7 @@ void layoutSidebar(bool open){
     for(auto& [child,logical]:contentControls){auto r=contentRect(logical);MoveWindow(child,r.left,r.top,r.right-r.left,r.bottom-r.top,FALSE);}
     SetWindowTextW(sidebarBrand,open?L"Nullight":L"N");MoveWindow(sidebarBrand,open?25:24,31,open?164:44,44,TRUE);
     ShowWindow(sidebarSubtitle,open?SW_SHOW:SW_HIDE);ShowWindow(sidebarFooter,open?SW_SHOW:SW_HIDE);
-    for(int i=0;i<5;++i){SetPropW(navigation[i],L"nlCompact",reinterpret_cast<HANDLE>(INT_PTR(open?0:1)));MoveWindow(navigation[i],open?16:12,146+i*54,open?175:48,38,TRUE);}
+    for(int i=0;i<6;++i){SetPropW(navigation[i],L"nlCompact",reinterpret_cast<HANDLE>(INT_PTR(open?0:1)));MoveWindow(navigation[i],open?16:12,146+i*54,open?175:48,38,TRUE);}
     backdropPage=-1;InvalidateRect(mainWindow,nullptr,FALSE);nl::ui::repaintChildren(mainWindow);
 }
 void updateSidebar(){
@@ -42,10 +42,10 @@ void refreshSummary(){
 }
 void showPage(int next){
     page=next;
-    const wchar_t* titles[]{L"Tableau de bord",L"Installation",L"Couleurs",L"Capture",L"Bien démarrer"};
-    const wchar_t* subtitles[]{L"La lumière de ton écran, au rythme de ton jeu.",L"Connecte le contrôleur et fais correspondre le cadre au ruban.",L"Retrouve les teintes et les nuances de ton image.",L"Ajuste la zone analysée et le coût de la capture.",L"Quelques repères pour régler et vérifier ton Ambilight."};
+    const wchar_t* titles[]{L"Tableau de bord",L"Installation",L"Couleurs",L"Capture",L"Suivi en jeu",L"Bien démarrer"};
+    const wchar_t* subtitles[]{L"La lumière de ton écran, au rythme de ton jeu.",L"Connecte le contrôleur et fais correspondre le cadre au ruban.",L"Retrouve les teintes et les nuances de ton image.",L"Ajuste la zone analysée et le coût de la capture.",L"Mesure les FPS du jeu et affiche-les sans toucher aux LED.",L"Quelques repères pour régler et vérifier ton Ambilight."};
     SetWindowTextW(pageTitle,titles[page]);SetWindowTextW(pageSubtitle,subtitles[page]);
-    for(int i=0;i<5;++i){for(auto h:pageControls[i])ShowWindow(h,i==page?SW_SHOW:SW_HIDE);nl::ui::style(navigation[i],i==page?2:4);InvalidateRect(navigation[i],nullptr,FALSE);}
+    for(int i=0;i<6;++i){for(auto h:pageControls[i])ShowWindow(h,i==page?SW_SHOW:SW_HIDE);nl::ui::style(navigation[i],i==page?2:4);InvalidateRect(navigation[i],nullptr,FALSE);}
     ShowWindow(helpText,page>=1&&page<=3?SW_SHOW:SW_HIDE);ShowWindow(helpTitle,page>=1&&page<=3?SW_SHOW:SW_HIDE);
     const wchar_t* introductions[]{
         L"Clique un paramètre pour lire son rôle et un exemple.",
@@ -55,6 +55,7 @@ void showPage(int next){
     };
     SetWindowTextW(helpText,introductions[page>=1&&page<=3?page:0]);
     refreshSummary();InvalidateRect(mainWindow,nullptr,TRUE);
+    syncMonitor();
 }
 void createInterface(){
     nl::ui::initialize();nl::ui::darkTitle(mainWindow);nl::ui::setMotionEnabled(setting(L"animatedTheme",L"1")==L"1");
@@ -62,8 +63,8 @@ void createInterface(){
     titleFont=CreateFontW(-30,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
     auto brand=control(L"STATIC",L"N",0,24,31,44,44);sidebarBrand=brand;nl::ui::setBackdrop(brand,false);SendMessageW(brand,WM_SETFONT,reinterpret_cast<WPARAM>(titleFont),TRUE);
     sidebarSubtitle=control(L"STATIC",L"AMBIANCE EN JEU",0,26,80,173,26);ShowWindow(sidebarSubtitle,SW_HIDE);
-    const wchar_t* nav[]{L"Tableau de bord",L"Installation",L"Couleurs",L"Capture",L"Aide"};
-    for(int i=0;i<5;++i){navigation[i]=button(nav[i],12,146+i*54,48,200+i,4);SetPropW(navigation[i],L"nlCompact",reinterpret_cast<HANDLE>(1));nl::ui::tooltip(navigation[i],nav[i]);}
+    const wchar_t* nav[]{L"Tableau de bord",L"Installation",L"Couleurs",L"Capture",L"Suivi en jeu",L"Aide"};
+    for(int i=0;i<6;++i){navigation[i]=button(nav[i],12,146+i*54,48,200+i,4);SetPropW(navigation[i],L"nlCompact",reinterpret_cast<HANDLE>(1));nl::ui::tooltip(navigation[i],nav[i]);}
     sidebarFooter=control(L"STATIC",NULLIGHT_VERSION_W L"  •  Version de test\n\nCapture GPU\nFond animé",0,26,657,167,105);ShowWindow(sidebarFooter,SW_HIDE);
     pageTitle=control(L"STATIC",L"",0,232,30,920,42);nl::ui::setBackdrop(pageTitle,false);SendMessageW(pageTitle,WM_SETFONT,reinterpret_cast<WPARAM>(titleFont),TRUE);
     pageSubtitle=control(L"STATIC",L"",0,234,79,916,26);nl::ui::setBackdrop(pageSubtitle,false);
@@ -123,6 +124,30 @@ void createInterface(){
     fieldAt(16,443,L"Marge gauche / droite (%)");fieldAt(17,493,L"Marge haut / bas (%)");fieldAt(21,543,L"Blanc HDR (nits, expérimental)");
     label(L"Les marges sont grisées lorsque des zones personnalisées sont utilisées.",256,590,554,44);
     buildingPage=4;
+    label(L"OVERLAY EN JEU",256,143,554);
+    overlayToggle=control(L"BUTTON",L"Afficher l'overlay FPS par-dessus le jeu",BS_AUTOCHECKBOX|WS_TABSTOP,256,183,554,25,120);
+    SendMessageW(overlayToggle,BM_SETCHECK,setting(L"overlay",L"0")==L"1"?BST_CHECKED:BST_UNCHECKED,0);
+    nl::ui::tooltip(overlayToggle,L"Petit panneau toujours au premier plan : FPS du jeu, 1 % bas, temps d'image, images de l'écran, cadence de capture et des LED. Il laisse passer les clics et n'est jamais lu par la capture des LED.");
+    label(L"Écran de l'overlay",256,228,345);
+    overlayMonitorControl=control(WC_COMBOBOXW,L"",CBS_DROPDOWNLIST|WS_TABSTOP,620,223,190,240,121);nl::ui::tooltip(overlayMonitorControl,L"N'importe quel écran branché, quelle que soit sa taille ou sa résolution.");
+    label(L"Position",256,279,345);
+    overlayCornerControl=control(WC_COMBOBOXW,L"",CBS_DROPDOWNLIST|WS_TABSTOP,620,274,190,180,122);
+    for(const auto* s:{L"En haut à gauche",L"En haut à droite",L"En bas à gauche",L"En bas à droite"})SendMessageW(overlayCornerControl,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(s));
+    {int corner=0;try{corner=std::stoi(setting(L"overlayCorner",L"0"));}catch(...){}SendMessageW(overlayCornerControl,CB_SETCURSEL,corner>=0&&corner<=3?corner:0,0);}
+    label(L"Invisible pour les LED et les captures d'écran. Les jeux en plein écran exclusif\ncachent toute fenêtre : préfère le mode « fenêtré sans bordure ».",256,318,554,48);
+    const bool elevated=nl::processElevated();
+    elevateButton=button(elevated?L"FPS du jeu activés (mode administrateur)":L"Activer les FPS du jeu (relance en administrateur)…",256,380,554,123);EnableWindow(elevateButton,!elevated);
+    nl::ui::tooltip(elevateButton,L"Les FPS sont lus dans le journal d'événements de Windows (ETW), comme PresentMon, sans rien injecter dans le jeu. Windows réserve cette lecture aux administrateurs. Jeux DirectX 9 à 12 ; Vulkan et OpenGL ne sont pas toujours détectés.");
+    label(L"Sans administrateur, l'overlay affiche quand même les images de l'écran\ncapturé et les cadences de Nullight.",256,426,554,48);
+    label(L"FENÊTRE",256,497,554);
+    trayToggle=control(L"BUTTON",L"Fermer la fenêtre = réduire dans la zone de notification",BS_AUTOCHECKBOX|WS_TABSTOP,256,535,554,25,124);
+    SendMessageW(trayToggle,BM_SETCHECK,setting(L"closeToTray",L"1")==L"1"?BST_CHECKED:BST_UNCHECKED,0);
+    nl::ui::tooltip(trayToggle,L"La croix cache Nullight près de l'horloge et les LED continuent. Clic sur l'icône pour rouvrir, clic droit pour démarrer, arrêter ou quitter.");
+    label(L"Clic sur l'icône près de l'horloge pour rouvrir, clic droit pour quitter.",256,570,554,44);
+    label(L"EN DIRECT",880,143,248);
+    telemetryText=control(L"STATIC",L"",0,880,183,248,190);
+    overlayState=control(L"STATIC",L"",0,880,400,248,200);
+    buildingPage=5;
     label(L"01   INSTALLER LE RUBAN",258,147,400);
     label(L"Dans Installation, choisis la connexion, le port et le débit attendus par ton contrôleur. Configure ensuite la disposition. Le cadre est toujours représenté avec l'écran vu de face.\n\nUtilise les mires rouge, verte et bleue pour vérifier l'ordre RGB, puis les repères LED 1 / LED 2 pour le départ et le sens.",258,191,425,145);
     label(L"02   RETROUVER LES BONNES TEINTES",258,368,425);
@@ -141,7 +166,7 @@ void createInterface(){
 void paintDashboard(HDC dc,int width,int height){
     nl::ui::backgroundPaint(dc,width,height);nl::ui::sidebar(dc,{0,0,sidebarOpen?208:72,height});
     if(page==0){for(auto r:{RECT{232,120,520,224},RECT{548,120,836,224},RECT{864,120,1152,224},RECT{232,242,836,502},RECT{860,242,1152,502},RECT{232,524,1152,666}})nl::ui::card(dc,contentRect(r));}
-    else if(page<=3){nl::ui::card(dc,contentRect({232,120,836,642}));nl::ui::card(dc,contentRect({860,120,1152,642}));}
+    else if(page<=4){nl::ui::card(dc,contentRect({232,120,836,642}));nl::ui::card(dc,contentRect({860,120,1152,642}));}
     else nl::ui::card(dc,contentRect({232,120,1152,642}));
     nl::ui::card(dc,contentRect({232,684,1152,765}));
 }

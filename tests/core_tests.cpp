@@ -247,6 +247,17 @@ int main(int argc,char** argv){try{
         require(all.size()==1&&all[0].left==0&&all[0].top==0&&all[0].right==1920&&all[0].bottom==1080,"full-screen zone falls back to one full copy");
         rejects([]{nl::captureRegions(std::vector<nl::Zone>{{0,0,1,1}},0,1080,1);},"empty surface rejected");
     }
+    {
+        // FPS sensor statistics.
+        std::vector<double> steady;for(int i=0;i<=600;++i)steady.push_back(i/120.0);
+        auto s=nl::frameStats(steady,steady.back()+.001);
+        require(std::abs(s.fps-120)<.5&&std::abs(s.frameMs-1000.0/120)<.05&&std::abs(s.lowFps-120)<.5,"steady 120 fps");
+        std::vector<double> hitch;double time=0;for(int i=0;i<1000;++i){time+=(i%100==50)?.050:1/144.0;hitch.push_back(time);}
+        s=nl::frameStats(hitch,time);require(s.fps>120&&s.lowFps<=21&&s.lowFps>=19,"1 percent low reflects 50 ms hitches");
+        require(nl::frameStats(steady,steady.back()+3).fps==0,"stopped application reports zero");
+        require(nl::frameStats(std::vector<double>{1.0},1.0).frames==0,"single present gives no rate");
+        std::vector<double> few{0,.1,.2};s=nl::frameStats(few,.2);require(std::abs(s.fps-10)<1e-6&&s.lowFps==0,"low needs enough samples");
+    }
     constexpr int iterations=20000;size_t consumed=0;
     const auto begin=std::chrono::steady_clock::now();
     for(int i=0;i<iterations;++i){nl::smooth(state,colors,.3f);auto bytes=nl::encode(state,c);auto packets=nl::ddpPackets(bytes,1);consumed+=packets[0][10];}

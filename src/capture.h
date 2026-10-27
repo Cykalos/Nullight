@@ -37,6 +37,7 @@ class Capture {
     ComPtr<IDXGIOutputDuplication> duplication_;
     std::unique_ptr<Reducer> reducer_;
     DXGI_MODE_ROTATION rotation_{};
+    uint64_t presented_=0;
 public:
     explicit Capture(const Config& c);
     // false is normal for an unchanged desktop or busy GPU. Exceptions trigger reconnect.
@@ -44,6 +45,9 @@ public:
     bool tick(std::vector<Color>& colors, bool* submitted = nullptr);
     // Non-blocking read of a finished GPU result, used shortly after a submission.
     bool collect(std::vector<Color>& colors);
+    // Desktop images composed on this screen since the last call (DXGI AccumulatedFrames).
+    // With a borderless or windowed game this follows the game's displayed frame rate.
+    uint64_t takePresented() { const auto n=presented_; presented_=0; return n; }
 };
 void check(HRESULT hr, const char* operation);
 }

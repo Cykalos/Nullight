@@ -254,6 +254,22 @@ std::vector<uint8_t> adalightPacket(std::span<const uint8_t> rgb) {
     p.insert(p.end(),rgb.begin(),rgb.end()); return p;
 }
 double serialMaxFps(int count,int baud) { return double(baud)/(10.0*(3.0*count+6)); }
+FrameStats frameStats(std::span<const double> t,double now,double window) {
+    FrameStats s;
+    if(t.size()<2||!std::isfinite(now)||now-t.back()>2.0)return s;
+    size_t first=t.size()-1;
+    while(first>0&&t[first-1]>=now-window)--first;
+    const size_t inWindow=t.size()-first;
+    if(inWindow>=2&&t.back()>t[first]){s.frames=inWindow;s.fps=double(inWindow-1)/(t.back()-t[first]);s.frameMs=1000.0/s.fps;}
+    std::vector<double> intervals;intervals.reserve(t.size()-1);
+    for(size_t i=1;i<t.size();++i)if(t[i]>t[i-1])intervals.push_back(t[i]-t[i-1]);
+    if(intervals.size()>=20){
+        const size_t index=size_t(std::ceil(intervals.size()*.99))-1;
+        std::nth_element(intervals.begin(),intervals.begin()+index,intervals.end());
+        s.lowFps=1.0/intervals[index];
+    }
+    return s;
+}
 std::vector<PixelRect> captureRegions(std::span<const Zone> zones,uint32_t width,uint32_t height,int rotation,uint32_t tile) {
     if(width==0||height==0||tile==0)throw std::runtime_error("Surface de capture invalide.");
     const std::vector<PixelRect> full{{0,0,width,height}};
