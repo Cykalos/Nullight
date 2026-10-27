@@ -17,6 +17,19 @@ Le parcours géométrique commence en haut à gauche : haut de gauche à droite,
 
 La simulation affiche les compteurs, l'état du moteur et une barre des couleurs calculées, **pas une reproduction vidéo de l'écran**. Le dessin interactif du ruban se trouve dans le panneau Disposition, avec la capture arrêtée pendant l'édition.
 
+## Suivi en jeu et overlay
+
+La page **Suivi en jeu** affiche en direct les FPS du jeu au premier plan, le « 1 % bas » (cadence correspondant aux 1 % d'images les plus lentes), le temps d'image, les images réellement composées sur l'écran capturé et les cadences de capture et de LED de Nullight.
+
+- **FPS du jeu** : lus dans les événements Present de Windows (ETW), comme PresentMon. Windows réserve cette lecture aux administrateurs : le bouton **Activer les FPS du jeu** relance Nullight en administrateur et reprend l'Ambilight s'il tournait. Jeux DirectX 9 à 12 ; Vulkan et OpenGL ne sont pas toujours détectés.
+- **Overlay** : cocher **Afficher l'overlay FPS par-dessus le jeu**, puis choisir l'écran et le coin. Le panneau laisse passer les clics, ne prend pas le focus et n'apparaît ni dans les LED ni dans les captures d'écran. Il fonctionne sur n'importe quel écran, quelle que soit sa taille ou sa résolution.
+- Les jeux en **plein écran exclusif** masquent toute fenêtre, overlay compris : utiliser le mode « fenêtré sans bordure ».
+- Comparer avec et sans overlay : une fenêtre au premier plan peut, selon le pilote, empêcher certaines optimisations d'affichage plein écran.
+
+## Fenêtre et zone de notification
+
+Par défaut, la croix de la fenêtre cache Nullight dans la zone de notification, près de l'horloge : la capture et les LED continuent. Clic sur l'icône pour rouvrir ; clic droit pour démarrer, arrêter, activer l'overlay ou **quitter**. L'option se désactive dans **Suivi en jeu**. Relancer Nullight alors qu'il tourne déjà ramène simplement sa fenêtre.
+
 ## Réglages conseillés pour les premiers essais
 
 Exemple de configuration testée : Windows 11, RX 6750 XT, écran 1920 × 1080 à 240 Hz, sans HDR :

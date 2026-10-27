@@ -3,6 +3,40 @@
 Chaque version est décrite en français puis en anglais.
 Each version is described in French, then in English.
 
+## 0.8.0 — 2026-10-27
+
+### Français
+
+**Suivi en jeu (nouvelle page)**
+- Capteur de FPS du jeu : FPS, « 1 % bas » et temps d'image de l'application au premier plan. Les mesures viennent des événements Present que Windows publie (ETW, même source que PresentMon). Rien n'est injecté dans le jeu. Fonctionne avec DirectX 9 à 12. Vulkan et OpenGL ne sont pas toujours détectés.
+- La lecture ETW demande les droits administrateur : un bouton relance Nullight en administrateur, avec reprise automatique de l'Ambilight s'il tournait.
+- Sans administrateur, Nullight affiche quand même les images réellement composées sur l'écran capturé et ses propres cadences de capture et de LED.
+- Overlay en jeu : petit panneau toujours au premier plan, sur l'écran et dans le coin choisis. Il laisse passer les clics, ne prend jamais le focus et est **exclu de la capture** (`WDA_EXCLUDEFROMCAPTURE`) : les LED, captures d'écran et enregistrements ne le voient pas. Il est aussi placé hors des bandes lues par les LED, au cas où l'exclusion serait indisponible. Il s'adapte à toute taille et résolution d'écran.
+- Les jeux en plein écran exclusif masquent toute fenêtre : utiliser le mode fenêtré sans bordure pour voir l'overlay.
+
+**Fenêtre**
+- Fermer la fenêtre réduit Nullight dans la zone de notification (option activée par défaut). Les LED continuent. Clic sur l'icône pour rouvrir. Clic droit pour démarrer, arrêter, activer l'overlay ou quitter.
+- Une seule instance : relancer Nullight ramène la fenêtre existante au lieu d'ouvrir un second programme qui se disputerait le port USB.
+
+**Tests**
+- Nouveaux tests : statistiques d'images (FPS, 1 % bas), mesure ETW sur un vrai rendu Direct3D dans un autre processus, fenêtre d'overlay (affichage, clics traversants, exclusion de capture).
+
+### English
+
+**In-game tracking (new page)**
+- Game FPS sensor: FPS, 1% low and frame time of the foreground application. Values come from the Present events Windows publishes (ETW, the same source PresentMon uses). Nothing is injected into the game. Works with DirectX 9 to 12. Vulkan and OpenGL are not always detected.
+- Reading ETW requires administrator rights: a button restarts Nullight as administrator and resumes the Ambilight if it was running.
+- Without administrator rights, Nullight still shows the frames actually composed on the captured screen and its own capture and LED rates.
+- In-game overlay: a small always-on-top panel on the chosen screen and corner. It is click-through, never takes focus and is **excluded from capture** (`WDA_EXCLUDEFROMCAPTURE`): LEDs, screenshots and recordings do not see it. It is also placed outside the bands read by the LEDs in case exclusion is unavailable. It adapts to any screen size and resolution.
+- Exclusive fullscreen games hide every window: use borderless windowed mode to see the overlay.
+
+**Window**
+- Closing the window minimizes Nullight to the notification area (enabled by default). LEDs keep running. Click the icon to reopen; right-click to start, stop, toggle the overlay or quit.
+- Single instance: launching Nullight again brings back the running window instead of starting a second program fighting for the USB port.
+
+**Tests**
+- New tests: frame statistics (FPS, 1% low), ETW measurement of a real Direct3D renderer in another process, overlay window (display, click-through, capture exclusion).
+
 ## 0.7.0 — 2026-10-27
 
 ### Français
@@ -10,7 +44,7 @@ Each version is described in French, then in English.
 Version centrée sur l'impact en jeu et la régularité des LED.
 
 **Performances**
-- La capture ne copie plus l'écran entier à chaque image : seules les bandes lues par les zones sont copiées (environ 28 % de l'image en 2560 × 1440 pour un cadre de 86 LED). Une copie complète est conservée si les zones couvrent presque tout l'écran.
+- La capture ne copie plus l'écran entier à chaque image : seules les bandes lues par les zones sont copiées (environ 27 à 28 % de l'image avec les profondeurs par défaut, quels que soient la taille, la résolution ou le format de l'écran : 1080p, 1440p, 4K, ultra-large ou portrait). Une copie complète est conservée si les zones couvrent presque tout l'écran.
 - La priorité GPU de Nullight est abaissée (`SetGPUThreadPriority(-5)`) : le travail du jeu passe en premier.
 - Les boucles de capture et de sortie utilisent une minuterie haute résolution au lieu de la minuterie Windows par défaut (environ 15,6 ms). La cadence des LED devient régulière.
 - La limitation d'énergie de Windows 11 (EcoQoS) est désactivée pour Nullight, qui n'est plus ralenti quand le jeu est au premier plan.
@@ -31,7 +65,7 @@ Version centrée sur l'impact en jeu et la régularité des LED.
 Release focused on in-game impact and LED smoothness.
 
 **Performance**
-- Capture no longer copies the whole screen for every frame: only the bands read by the zones are copied (about 28% of a 2560 × 1440 frame for an 86-LED border). A full copy is kept when the zones cover most of the screen.
+- Capture no longer copies the whole screen for every frame: only the bands read by the zones are copied (about 27–28% of the frame with default depths, whatever the screen size, resolution or aspect ratio: 1080p, 1440p, 4K, ultrawide or portrait). A full copy is kept when the zones cover most of the screen.
 - Nullight's GPU priority is lowered (`SetGPUThreadPriority(-5)`) so the game's GPU work runs first.
 - Capture and output loops use a high-resolution waitable timer instead of the default Windows timer (about 15.6 ms). The LED rate is now regular.
 - Windows 11 power throttling (EcoQoS) is disabled for Nullight, so it is no longer slowed down while a game has focus.

@@ -1,10 +1,18 @@
-NULLIGHT 0.7.0 — VERSION DE TEST WINDOWS
+NULLIGHT 0.8.0 — VERSION DE TEST WINDOWS
 
 Quitte l'ancienne version et Hyperion pour libérer COM4.
 Lance Nullight.exe en conservant les autres fichiers de ce dossier.
 Tes réglages enregistrés précédemment sont conservés.
 Appliquer et démarrer lance l'Ambilight ; réduis ensuite la fenêtre pour jouer.
 Arrêter et éteindre arrête la capture et tente d'éteindre le ruban.
+
+SUIVI EN JEU — 0.8.0
+Nouvelle page Suivi en jeu : FPS du jeu, 1 % bas, temps d'image.
+Les FPS du jeu demandent le mode administrateur (bouton dans la page).
+L'overlay s'affiche sur l'écran et dans le coin choisis, invisible
+pour les LED et les captures d'écran. Jeu en fenêtré sans bordure conseillé.
+La croix réduit Nullight près de l'horloge : les LED continuent.
+Clic droit sur l'icône pour quitter.
 
 PERFORMANCES EN JEU — 0.7.0
 Seuls les bords de l'écran sont copiés sur le GPU, plus l'image entière.

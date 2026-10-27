@@ -10,18 +10,21 @@ Nullight est un logiciel Ambilight pour Windows : il capture l'image de l'écran
 
 - **Capture** : DXGI Desktop Duplication (Direct3D 11), sans GDI ni navigateur intégré.
 - **Calcul des couleurs sur le GPU** : un compute shader HLSL calcule la couleur de chaque zone. Seuls quelques kilo-octets reviennent vers le processeur.
-- **Copie partielle** : seules les bandes de l'écran lues par les zones sont copiées (environ 25 à 30 % de l'image pour un cadre classique).
+- **Copie partielle** : seules les bandes de l'écran lues par les zones sont copiées (environ 25 à 30 % de l'image pour un cadre classique). Le calcul part de la résolution réelle de l'écran capturé : il s'adapte à toute taille, résolution, orientation et format.
 - **Sans attente du GPU** : trois tampons tournants, lecture non bloquante et priorité GPU abaissée. Quand le jeu occupe la carte graphique, c'est une image LED qui est sautée, jamais une image du jeu.
 - **Cadence précise** : minuterie haute résolution et désactivation de la limitation d'énergie de Windows 11 (EcoQoS) pour un rythme LED régulier.
 - **Sorties** : USB Adalight (Arduino, ESP32…) et DDP en UDP (WLED).
 - **Couleurs** : moyenne en lumière linéaire ou visuelle, gamma par canal, gains RGB, saturation, contraste naturel, compensation du blanc, lissage temporel, HDR expérimental.
 - **Disposition** : nombre de LED par côté, décalage, sens, zones et positions libres, mires de calibration.
+- **Suivi en jeu** : FPS du jeu, 1 % bas et temps d'image (ETW, comme PresentMon), affichés dans le logiciel et dans un overlay invisible pour les LED et les captures d'écran.
+- **Zone de notification** : fermer la fenêtre garde Nullight actif près de l'horloge.
 
 ## Prérequis
 
 - Windows 10 ou 11 (64 bits), carte graphique compatible Direct3D 11.
 - Un contrôleur LED compatible **Adalight** (USB) ou **WLED/DDP** (réseau).
 - Fermer Hyperion ou tout autre logiciel qui utilise le même port USB.
+- Optionnel : droits administrateur pour lire les FPS du jeu.
 
 ## Démarrage rapide
 
@@ -70,18 +73,21 @@ Nullight is an Ambilight application for Windows: it captures the screen image a
 
 - **Capture**: DXGI Desktop Duplication (Direct3D 11), no GDI and no embedded browser.
 - **GPU color reduction**: an HLSL compute shader computes each zone's color. Only a few kilobytes travel back to the CPU.
-- **Partial copy**: only the screen bands read by the zones are copied (about 25–30% of the frame for a regular border layout).
+- **Partial copy**: only the screen bands read by the zones are copied (about 25–30% of the frame for a regular border layout). The plan is computed from the captured screen's actual resolution, so it adapts to any size, resolution, orientation and aspect ratio.
 - **Never waits for the GPU**: three rotating buffers, non-blocking readback and a lowered GPU priority. When the game keeps the graphics card busy, an LED frame is skipped, never a game frame.
 - **Precise pacing**: high-resolution waitable timer, and Windows 11 power throttling (EcoQoS) is turned off for a steady LED rate.
 - **Outputs**: USB Adalight (Arduino, ESP32…) and DDP over UDP (WLED).
 - **Colors**: linear-light or perceptual averaging, per-channel gamma, RGB gains, saturation, natural contrast, white compensation, temporal smoothing, experimental HDR.
 - **Layout**: LEDs per side, offset, direction, free zones and positions, calibration patterns.
+- **In-game tracking**: game FPS, 1% low and frame time (ETW, like PresentMon), shown in the app and in an overlay that LEDs and screenshots never see.
+- **Notification area**: closing the window keeps Nullight running next to the clock.
 
 ## Requirements
 
 - Windows 10 or 11 (64-bit), Direct3D 11 graphics card.
 - An LED controller running **Adalight** (USB) or **WLED/DDP** (network).
 - Close Hyperion or any other software using the same USB port.
+- Optional: administrator rights to read game FPS.
 
 ## Quick start
 
