@@ -27,6 +27,13 @@ jobs:
         # GPU tests use the WARP software rasterizer, so no physical GPU is needed.
         run: ctest --test-dir build -C Release --output-on-failure
 
+      - name: Report frame monitor test
+        if: always()
+        shell: pwsh
+        run: |
+          $file = 'build/Release/frame-monitor-test.txt'
+          if (Test-Path $file) { Get-Content $file | ForEach-Object { "::notice title=Frame monitor (ETW)::$_" } }
+
       - name: Package
         shell: pwsh
         run: |

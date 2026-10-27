@@ -179,7 +179,7 @@ void drawButton(const DRAWITEMSTRUCT& item){
     {Gdiplus::Graphics g(item.hDC);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     Gdiplus::GraphicsPath path;rounded(path,float(rect.left)+.5f,float(rect.top)+.5f,float(rect.right-rect.left)-1,float(rect.bottom-rect.top)-1,9);
     Gdiplus::SolidBrush brush(color(fill,role==4&&!hot?0:role==1?255:185));Gdiplus::Pen pen(color((item.itemState&ODS_FOCUS)||role==2?accent:edge));g.FillPath(&brush,&path);if(role!=4)g.DrawPath(&pen,&path);}
-    wchar_t text[512]{};GetWindowTextW(item.hwndItem,text,512);if(GetPropW(item.hwndItem,L"nlCompact")){const wchar_t* icons[]{L"⌂",L"◈",L"◐",L"▣",L"?"};int i=GetDlgCtrlID(item.hwndItem)-200;if(i>=0&&i<5)wcscpy_s(text,icons[i]);}SetBkMode(item.hDC,TRANSPARENT);SetTextColor(item.hDC,foreground);
+    wchar_t text[512]{};GetWindowTextW(item.hwndItem,text,512);if(GetPropW(item.hwndItem,L"nlCompact")){const wchar_t* icons[]{L"⌂",L"◈",L"◐",L"▣",L"◉",L"?"};int i=GetDlgCtrlID(item.hwndItem)-200;if(i>=0&&i<6)wcscpy_s(text,icons[i]);}SetBkMode(item.hDC,TRANSPARENT);SetTextColor(item.hDC,foreground);
     auto font=reinterpret_cast<HFONT>(SendMessageW(item.hwndItem,WM_GETFONT,0,0));auto old=SelectObject(item.hDC,font);InflateRect(&rect,-12,-2);
     DrawTextW(item.hDC,text,-1,&rect,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);SelectObject(item.hDC,old);
 }

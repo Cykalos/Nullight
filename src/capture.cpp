@@ -198,6 +198,7 @@ bool Capture::tick(std::vector<Color>& colors,bool* submitted) {
     if(hr==DXGI_ERROR_WAIT_TIMEOUT) return changed;
     check(hr,"Capture interrompue, reconnexion");
     struct Release { IDXGIOutputDuplication* p; ~Release(){p->ReleaseFrame();} } release{duplication_.Get()};
+    presented_+=info.AccumulatedFrames;
     if(info.LastPresentTime.QuadPart!=0) {
         ComPtr<ID3D11Texture2D> texture; check(resource.As(&texture),"Texture DXGI");
         const bool sent=reducer_->submit(texture.Get(),rotation_);

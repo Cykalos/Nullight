@@ -82,5 +82,11 @@ struct PixelRect { uint32_t left{}, top{}, right{}, bottom{}; };
 // DXGI_MODE_ROTATION values (1 identity, 2 = 90, 3 = 180, 4 = 270 degrees).
 // Copying only these regions avoids a full-screen GPU copy per captured frame.
 // Returns a single full-surface rectangle when partial copies would not pay off.
+// Frame pacing statistics from ascending present timestamps (seconds).
+// fps and frameMs cover the last `window` seconds before `now`; lowFps is the
+// "1 % low": the rate matching the 99th percentile frame time over all samples.
+// Everything is zero when the application stopped presenting for 2 seconds.
+struct FrameStats { double fps{}, frameMs{}, lowFps{}; size_t frames{}; };
+FrameStats frameStats(std::span<const double> timestamps, double now, double window = 1.0);
 std::vector<PixelRect> captureRegions(std::span<const Zone> zones, uint32_t width, uint32_t height, int rotation, uint32_t tile = 32);
 }
