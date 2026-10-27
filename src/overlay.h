@@ -26,6 +26,7 @@ public:
     void hide();
     bool visible() const { return window_ != nullptr; }
     bool excludedFromCapture() const { return excluded_; }
+    HWND window() const { return window_; }
 private:
     HWND window_ = nullptr;
     RECT monitor_{};

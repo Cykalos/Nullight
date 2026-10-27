@@ -696,8 +696,27 @@ int testFrameMonitor(){
     log<<"Child exit code "<<code<<", best measured FPS "<<best<<"\n";
     return code==0&&best>10?0:1;
 }
+// Test: the overlay renders on the primary screen, ignores the mouse and asks to be
+// excluded from capture. Writes the result next to the executable.
+int testOverlay(HINSTANCE instance){
+    std::ofstream log(directory()/L"overlay-test.txt");
+    nl::ui::initialize();nl::Overlay::registerClass(instance);
+    RECT screen{0,0,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN)};
+    nl::Overlay panel;
+    panel.show(screen,nl::Overlay::BottomRight,{40,40},[]{return std::vector<std::wstring>{L"jeu-test",L"FPS  144    1 % bas  98",L"Temps d'image  6,9 ms"};});
+    for(int i=0;i<10;++i){MSG msg{};while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))DispatchMessageW(&msg);std::this_thread::sleep_for(milliseconds(20));}
+    RECT r{};const bool shown=panel.visible()&&GetWindowRect(panel.window(),&r)&&r.right-r.left>80&&r.bottom-r.top>40;
+    const LONG_PTR ex=shown?GetWindowLongPtrW(panel.window(),GWL_EXSTYLE):0;
+    const bool clickThrough=(ex&WS_EX_TRANSPARENT)&&(ex&WS_EX_NOACTIVATE)&&(ex&WS_EX_TOPMOST);
+    const bool inside=shown&&r.right<=screen.right-40&&r.bottom<=screen.bottom-40&&r.left>=0&&r.top>=0;
+    DWORD affinity=0;if(shown)GetWindowDisplayAffinity(panel.window(),&affinity);
+    log<<"Visible "<<shown<<", size "<<(r.right-r.left)<<"x"<<(r.bottom-r.top)<<", click-through "<<clickThrough<<", inside inset "<<inside<<", excluded from capture "<<panel.excludedFromCapture()<<" (affinity "<<affinity<<")\n";
+    panel.hide();
+    return shown&&clickThrough&&inside&&!panel.visible()?0:1;
+}
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int show) {
     nl::disablePowerThrottling();
+    if(std::wstring(args)==L"--test-overlay")return testOverlay(instance);
     if(std::wstring(args)==L"--test-present")return presentForTest(instance);
     if(std::wstring(args)==L"--test-frame-monitor")return testFrameMonitor();
     if(std::wstring(args)==L"--test-startup-failure") {
