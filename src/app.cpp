@@ -664,8 +664,42 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
     return DefWindowProcW(hwnd,message,wp,lp);
 }
 }
+// Test helper: a small Direct3D 11 (WARP) window presenting for a few seconds.
+int presentForTest(HINSTANCE instance){
+    WNDCLASSW wc{};wc.lpfnWndProc=DefWindowProcW;wc.hInstance=instance;wc.lpszClassName=L"NullightPresentTest";RegisterClassW(&wc);
+    HWND window=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,wc.lpszClassName,L"Nullight present test",WS_POPUP,0,0,64,64,nullptr,nullptr,instance,nullptr);
+    if(!window)return 1;
+    ShowWindow(window,SW_SHOWNOACTIVATE);
+    DXGI_SWAP_CHAIN_DESC desc{};desc.BufferDesc.Width=64;desc.BufferDesc.Height=64;desc.BufferDesc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;desc.SampleDesc.Count=1;
+    desc.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;desc.BufferCount=2;desc.OutputWindow=window;desc.Windowed=TRUE;desc.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    nl::ComPtr<IDXGISwapChain> chain;nl::ComPtr<ID3D11Device> device;nl::ComPtr<ID3D11DeviceContext> context;
+    if(FAILED(D3D11CreateDeviceAndSwapChain(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,0,nullptr,0,D3D11_SDK_VERSION,&desc,&chain,&device,nullptr,&context)))return 1;
+    const auto end=steady_clock::now()+seconds(4);
+    while(steady_clock::now()<end){chain->Present(0,0);MSG msg{};while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))DispatchMessageW(&msg);std::this_thread::sleep_for(milliseconds(8));}
+    DestroyWindow(window);return 0;
+}
+// Test: the ETW frame monitor sees another process's Present calls.
+// Returns 77 (ctest "skipped") without administrator rights.
+int testFrameMonitor(){
+    std::ofstream log(directory()/L"frame-monitor-test.txt");
+    nl::FrameMonitor monitor;const auto state=monitor.start();
+    if(state==nl::FrameMonitor::State::NeedsAdmin){log<<"Skipped: administrator rights required for ETW.\n";return 77;}
+    if(state!=nl::FrameMonitor::State::Running){log<<"ETW session could not start.\n";return 1;}
+    wchar_t exe[32768]{};GetModuleFileNameW(nullptr,exe,32768);
+    std::wstring command=L"\""+std::wstring(exe)+L"\" --test-present";
+    STARTUPINFOW startup{};startup.cb=sizeof(startup);PROCESS_INFORMATION child{};
+    if(!CreateProcessW(exe,command.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&startup,&child)){log<<"Child process failed.\n";return 1;}
+    double best=0;
+    for(int i=0;i<40;++i){std::this_thread::sleep_for(milliseconds(100));best=std::max(best,monitor.statsFor(child.dwProcessId).fps);}
+    WaitForSingleObject(child.hProcess,10000);DWORD code=1;GetExitCodeProcess(child.hProcess,&code);CloseHandle(child.hProcess);CloseHandle(child.hThread);
+    monitor.stop();
+    log<<"Child exit code "<<code<<", best measured FPS "<<best<<"\n";
+    return code==0&&best>10?0:1;
+}
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int show) {
     nl::disablePowerThrottling();
+    if(std::wstring(args)==L"--test-present")return presentForTest(instance);
+    if(std::wstring(args)==L"--test-frame-monitor")return testFrameMonitor();
     if(std::wstring(args)==L"--test-startup-failure") {
         Engine test;nl::Config config;config.protocol=2;config.serial=L"COM987654";
         bool rejected=false;

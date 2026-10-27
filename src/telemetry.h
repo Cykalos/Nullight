@@ -28,6 +28,7 @@ public:
     // The foreground application while it presents frames, otherwise the last
     // foreground application that did.
     Reading reading();
+    FrameStats statsFor(DWORD pid);
     void record(DWORD pid, double seconds); // Called from the ETW callback thread.
 private:
     State state_ = State::Stopped;

@@ -160,6 +160,17 @@ std::wstring FrameMonitor::processName(DWORD pid) {
     return name;
 }
 
+FrameStats FrameMonitor::statsFor(DWORD pid) {
+    std::vector<double> times;
+    {
+        std::lock_guard lock(mutex_);
+        auto found = frames_.find(pid);
+        if (found == frames_.end()) return {};
+        times.assign(found->second.begin(), found->second.end());
+    }
+    return frameStats(times, eventClockNow());
+}
+
 FrameMonitor::Reading FrameMonitor::reading() {
     Reading result;
     if (state_ != State::Running) return result;
