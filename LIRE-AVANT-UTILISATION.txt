@@ -1,10 +1,19 @@
-NULLIGHT 0.6.3 — VERSION DE TEST WINDOWS
+NULLIGHT 0.7.0 — VERSION DE TEST WINDOWS
 
 Quitte l'ancienne version et Hyperion pour libérer COM4.
 Lance Nullight.exe en conservant les autres fichiers de ce dossier.
 Tes réglages enregistrés précédemment sont conservés.
 Appliquer et démarrer lance l'Ambilight ; réduis ensuite la fenêtre pour jouer.
 Arrêter et éteindre arrête la capture et tente d'éteindre le ruban.
+
+PERFORMANCES EN JEU — 0.7.0
+Seuls les bords de l'écran sont copiés sur le GPU, plus l'image entière.
+Le calcul GPU de Nullight passe après celui du jeu (priorité abaissée).
+Les LED suivent un rythme régulier grâce à une minuterie précise,
+et Windows ne ralentit plus Nullight quand le jeu est au premier plan.
+Les couleurs arrivent plus tôt : jusqu'à une image de capture en moins.
+Pour comparer : même jeu, même scène, avec Hyperion puis Nullight,
+en relevant le 1 % bas et les temps d'image (PresentMon ou CapFrameX).
 
 PERFORMANCES — 0.6.3
 L'interface se met en pause dès que Nullight passe à l'arrière-plan,

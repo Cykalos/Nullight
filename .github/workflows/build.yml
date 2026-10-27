@@ -1,0 +1,57 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        # GPU tests use the WARP software rasterizer, so no physical GPU is needed.
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = (Select-String -LiteralPath CMakeLists.txt -Pattern 'project\(Nullight VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          $dist = "package/Nullight-$version"
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          Copy-Item build/Release/Nullight.exe $dist
+          Copy-Item README.md, CHANGELOG.md, LIRE-AVANT-UTILISATION.txt $dist
+          Copy-Item docs, profiles $dist -Recurse
+          Copy-Item profiles/Hyperion-86.ini "$dist/Nullight.ini"
+          Copy-Item profiles/Hyperion-86-canonical.zones "$dist/Nullight.zones"
+          Compress-Archive -Path "$dist/*" -DestinationPath "package/Nullight-$version-windows-x64.zip"
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nullight-${{ env.VERSION }}-windows-x64
+          path: package/Nullight-${{ env.VERSION }}-windows-x64.zip
+
+      - name: Release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: ./.github/scripts/release-notes.ps1 -Version $env:VERSION -Output release-notes.md
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" "package/Nullight-${{ env.VERSION }}-windows-x64.zip" --title "Nullight ${{ env.VERSION }}" --notes-file release-notes.md
