@@ -41,7 +41,10 @@ jobs:
           "VERSION=$version" >> $env:GITHUB_ENV
 
       - uses: actions/upload-artifact@v4
+        # Artifact storage is limited on private repositories; releases do not depend on it.
+        continue-on-error: true
         with:
+          retention-days: 7
           name: Nullight-${{ env.VERSION }}-windows-x64
           path: package/Nullight-${{ env.VERSION }}-windows-x64.zip
 
