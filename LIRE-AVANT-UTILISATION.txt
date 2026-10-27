@@ -1,0 +1,78 @@
+NULLIGHT 0.6.3 — VERSION DE TEST WINDOWS
+
+Quitte l'ancienne version et Hyperion pour libérer COM4.
+Lance Nullight.exe en conservant les autres fichiers de ce dossier.
+Tes réglages enregistrés précédemment sont conservés.
+Appliquer et démarrer lance l'Ambilight ; réduis ensuite la fenêtre pour jouer.
+Arrêter et éteindre arrête la capture et tente d'éteindre le ruban.
+
+PERFORMANCES — 0.6.3
+L'interface se met en pause dès que Nullight passe à l'arrière-plan,
+même si sa fenêtre reste visible. Capture et LED continuent.
+Les tampons graphiques sont réutilisés.
+Au premier plan, le fond utilise environ 8 images/s et l'aperçu au plus 10.
+Ces limites ne changent ni les couleurs ni les cadences du moteur.
+Pour tester : regarder la même série, Nullight derrière le lecteur,
+et comparer la charge CPU après une trentaine de secondes.
+Huit suites de tests passent ; le gain en lecture vidéo reste à vérifier.
+
+COMPARER LES COULEURS — 0.6.2
+Un nouveau réglage est activé à 100 % dans cette version d'essai :
+Couleurs > Calibration avancée > Compensation du blanc (%).
+Il atténue les mélanges proches du blanc davantage que les couleurs pures.
+Le blanc reste neutre, mais moins lumineux. Les mires restent inchangées.
+Pour comparer sur la même image fixe : 0 % = ancien traitement ;
+100 % = compensation maximale. Appliquer puis démarrer après le changement.
+Les autres réglages de ta dernière version sont conservés.
+Le résultat n'est pas encore garanti identique à Hyperion.
+
+CORRECTIONS 0.6.1
+Les champs restent compacts quand le menu latéral s'ouvre ou se replie.
+Les grands rectangles qui masquaient les paramètres sont corrigés.
+Le bouton d'aide de l'aperçu n'est plus chevauché par son titre.
+Le dessin des textes et boutons est mis en tampon contre le clignotement.
+
+NOUVELLE INTERFACE
+Fond Nebula animé et cadres translucides.
+Le menu se replie en icônes : survole-le pour afficher les noms.
+Les listes déroulantes utilisent le style sombre de Nullight.
+Le fond se fige en arrière-plan ou lorsque la fenêtre est réduite.
+Aide > Animer le fond Nebula permet de garder un décor fixe.
+La calibration, les zones et les noms des paramètres sont conservés.
+
+LIRE L'APERÇU
+Sur ton écran = couleur moyenne capturée avant réglages.
+Après réglages = la même image avec ta calibration (estimation lumineuse).
+Voir le lissage ajoute les transitions : une ancienne teinte peut alors rester
+brièvement sur la ligne du bas. Cette case ne change pas les LED réelles.
+
+Les flèches donnent l'ordre de lecture des cases, pas le sens du câble :
+haut gauche vers droite ; droite haut vers bas ; bas droite vers gauche ;
+gauche bas vers haut. Clique une case pour voir le numéro physique du ruban.
+
+PLACER LIBREMENT LES LED
+Installation > Configurer la disposition des LED.
+Glisse directement chaque numéro là où se trouve sa LED. Sa zone suit.
+Dessiner la zone à la souris modifie uniquement le rectangle lu.
+Aller sélectionne un numéro même si des LED se superposent.
+Afficher le fond écran place une image d'exemple derrière l'éditeur.
+Repérer + Tester les LED allume uniquement la LED choisie en blanc.
+Décoche Repérer pour tester les couleurs du fond sur toutes les LED.
+Le test est simulé depuis ce fond, pas depuis le jeu, et plafonné à 35 %.
+Enregistrer conserve le placement et les zones ; Annuler les abandonne.
+Les quantités et Régénérer le cadre servent à recréer un cadre automatique.
+
+Garde Nullight.ini, Nullight.zones et, après un déplacement libre,
+Nullight.positions avec le logiciel. Le dossier précédent reste intact.
+
+COMPRENDRE LES RÉGLAGES
+Clique un champ : un panneau explique son rôle et donne un exemple.
+Capture écran = lectures de l’image par seconde.
+Sortie LED = fréquence demandée au contrôleur (limites USB conservées).
+Précision = nombre de points lus dans chaque rectangle.
+Lissage = progressivité des changements de couleur.
+Ces nombres ne sont pas les FPS du jeu.
+
+Guide complet : docs/GUIDE-REGLAGES.md
+Tests automatisés et contrôles de l'interface effectués ; rendu physique,
+FPS en jeu et fidélité du mur restent à vérifier sur ton installation.

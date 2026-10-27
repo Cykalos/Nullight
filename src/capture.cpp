@@ -1,0 +1,189 @@
+#include "capture.h"
+#include <d3dcompiler.h>
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+
+namespace nl {
+void check(HRESULT hr,const char* op) {
+    if(FAILED(hr)) {char message[240]; std::snprintf(message,sizeof(message),"%s (0x%08lX)",op,static_cast<unsigned long>(hr)); throw std::runtime_error(message);}
+}
+std::vector<Screen> screens() {
+    ComPtr<IDXGIFactory1> factory; check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)),"Enumeration des ecrans");
+    std::vector<Screen> list;
+    for(UINT a=0;;++a) {
+        ComPtr<IDXGIAdapter1> adapter;
+        const auto ar=factory->EnumAdapters1(a,&adapter);
+        if(ar==DXGI_ERROR_NOT_FOUND) break; check(ar,"Enumeration GPU");
+        for(UINT o=0;;++o) {
+            Screen s; s.adapter=adapter;
+            auto r=adapter->EnumOutputs(o,&s.output);
+            if(r==DXGI_ERROR_NOT_FOUND) break; check(r,"Enumeration sortie");
+            check(s.output->GetDesc(&s.desc),"Description ecran");
+            if(s.desc.AttachedToDesktop) list.push_back(std::move(s));
+        }
+    }
+    return list;
+}
+static constexpr char shaderSource[]=R"hlsl(
+Texture2D<float4> image : register(t0);
+StructuredBuffer<float4> zones : register(t1);
+RWStructuredBuffer<float4> colors : register(u0);
+cbuffer Settings : register(b0) { uint width; uint height; uint rotation; uint samples; uint hdr; float whiteNits; uint averaging; float padding; };
+groupshared float3 sums[64];
+float3 toLinear(float3 v) {
+    return float3(v.r<=0.04045?v.r/12.92:pow((v.r+0.055)/1.055,2.4),
+                  v.g<=0.04045?v.g/12.92:pow((v.g+0.055)/1.055,2.4),
+                  v.b<=0.04045?v.b/12.92:pow((v.b+0.055)/1.055,2.4));
+}
+float3 toSrgb(float3 v) {
+    v=saturate(v);
+    return float3(v.r<=0.0031308?12.92*v.r:1.055*pow(v.r,1.0/2.4)-0.055,
+                  v.g<=0.0031308?12.92*v.g:1.055*pow(v.g,1.0/2.4)-0.055,
+                  v.b<=0.0031308?12.92*v.b:1.055*pow(v.b,1.0/2.4)-0.055);
+}
+[numthreads(64,1,1)]
+void main(uint3 group:SV_GroupID, uint lane:SV_GroupIndex) {
+    float4 zone=zones[group.x];
+    uint side=samples==64?8:samples==256?16:32;
+    float3 sum=0;
+    for(uint i=lane;i<samples;i+=64) {
+        float2 uv=lerp(zone.xy,zone.zw,(float2(i%side,i/side)+0.5)/side);
+        // Desktop Duplication surfaces remain unrotated. Convert display UV to surface UV.
+        if(rotation==2) uv=float2(uv.y,1-uv.x);
+        else if(rotation==3) uv=1-uv;
+        else if(rotation==4) uv=float2(1-uv.y,uv.x);
+        uint2 p=min(uint2(uv*float2(width,height)),uint2(width-1,height-1));
+        float3 value=max(image.Load(int3(p,0)).rgb,0);
+        if(hdr!=0) {
+            // scRGB uses 1.0 = 80 nits. Luminance-preserving shoulder, experimental.
+            value*=80.0/whiteNits;
+            float peak=max(value.r,max(value.g,value.b));
+            value/=max(1.0,peak);
+            if(averaging==1)value=toSrgb(value);
+        } else if(averaging==0)value=toLinear(value);
+        sum+=value;
+    }
+    sums[lane]=sum;
+    GroupMemoryBarrierWithGroupSync();
+    for(uint stride=32;stride>0;stride/=2) {
+        if(lane<stride) sums[lane]+=sums[lane+stride];
+        GroupMemoryBarrierWithGroupSync();
+    }
+    if(lane==0) {
+        float3 mean=sums[0]/samples;
+        // Both algorithms return linear RGB to the same contrast/calibration pipeline.
+        if(averaging==1)mean=toLinear(mean);
+        colors[group.x]=float4(mean,1);
+    }
+}
+)hlsl";
+static ID3DBlob* compiledShader() {
+    // Compile once per process, including across display/capture reconnections.
+    static ComPtr<ID3DBlob> code=[] {
+        ComPtr<ID3DBlob> compiled,errors;
+        const auto hr=D3DCompile(shaderSource,sizeof(shaderSource)-1,"Nullight reducer",nullptr,nullptr,"main","cs_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&compiled,&errors);
+        if(FAILED(hr)&&errors)throw std::runtime_error(static_cast<const char*>(errors->GetBufferPointer()));
+        check(hr,"Compilation du calcul GPU");return compiled;
+    }();
+    return code.Get();
+}
+Reducer::Reducer(ID3D11Device* device,ID3D11DeviceContext* context,const Config& c):device_(device),context_(context),config_(c) {
+    auto zones=makeZones(c);
+    const auto code=compiledShader();
+    check(device_->CreateComputeShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&shader_),"Creation du calcul GPU");
+    D3D11_BUFFER_DESC bd{};
+    bd.ByteWidth=UINT(zones.size()*sizeof(Zone)); bd.Usage=D3D11_USAGE_IMMUTABLE;
+    bd.BindFlags=D3D11_BIND_SHADER_RESOURCE; bd.MiscFlags=D3D11_RESOURCE_MISC_BUFFER_STRUCTURED; bd.StructureByteStride=sizeof(Zone);
+    D3D11_SUBRESOURCE_DATA data{zones.data(),0,0};
+    check(device_->CreateBuffer(&bd,&data,&zones_),"Zones GPU");
+    check(device_->CreateShaderResourceView(zones_.Get(),nullptr,&zoneView_),"Vue zones GPU");
+    bd.Usage=D3D11_USAGE_DEFAULT; bd.BindFlags=D3D11_BIND_UNORDERED_ACCESS;
+    check(device_->CreateBuffer(&bd,nullptr,&result_),"Resultat GPU");
+    check(device_->CreateUnorderedAccessView(result_.Get(),nullptr,&resultView_),"Vue resultat GPU");
+    bd.BindFlags=0; bd.Usage=D3D11_USAGE_STAGING; bd.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+    bd.MiscFlags=0; bd.StructureByteStride=0;
+    for(auto& s:slots_) check(device_->CreateBuffer(&bd,nullptr,&s.buffer),"Lecture asynchrone GPU");
+    bd={}; bd.ByteWidth=32; bd.Usage=D3D11_USAGE_DEFAULT; bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+    check(device_->CreateBuffer(&bd,nullptr,&constants_),"Parametres GPU");
+}
+bool Reducer::submit(ID3D11Texture2D* texture,DXGI_MODE_ROTATION rotation) {
+    auto slot=std::find_if(slots_.begin(),slots_.end(),[](const auto& s){return s.serial==0;});
+    if(slot==slots_.end()) return false; // Bounded ring: never wait for the game GPU.
+    D3D11_TEXTURE2D_DESC desc{}; texture->GetDesc(&desc);
+    D3D11_TEXTURE2D_DESC old{}; if(input_) input_->GetDesc(&old);
+    if(!input_||old.Width!=desc.Width||old.Height!=desc.Height||old.Format!=desc.Format) {
+        inputView_.Reset(); input_.Reset();
+        auto copy=desc; copy.BindFlags=D3D11_BIND_SHADER_RESOURCE; copy.Usage=D3D11_USAGE_DEFAULT;
+        copy.CPUAccessFlags=0; copy.MiscFlags=0;
+        check(device_->CreateTexture2D(&copy,nullptr,&input_),"Texture de capture GPU");
+        check(device_->CreateShaderResourceView(input_.Get(),nullptr,&inputView_),"Vue de capture GPU");
+    }
+    context_->CopyResource(input_.Get(),texture);
+    struct Constants {UINT width,height,rotation,samples,hdr; float white;UINT averaging;float padding;};
+    static_assert(sizeof(Constants)==32);
+    Constants c{desc.Width,desc.Height,UINT(rotation),UINT(config_.samples),desc.Format==DXGI_FORMAT_R16G16B16A16_FLOAT?1u:0u,config_.hdrWhite,UINT(config_.averaging),0};
+    context_->UpdateSubresource(constants_.Get(),0,nullptr,&c,0,0);
+    ID3D11ShaderResourceView* srvs[]{inputView_.Get(),zoneView_.Get()};
+    auto uav=resultView_.Get(); auto cb=constants_.Get();
+    context_->CSSetShader(shader_.Get(),nullptr,0); context_->CSSetShaderResources(0,2,srvs);
+    context_->CSSetUnorderedAccessViews(0,1,&uav,nullptr); context_->CSSetConstantBuffers(0,1,&cb);
+    context_->Dispatch(UINT(config_.count()),1,1);
+    ID3D11ShaderResourceView* emptyViews[2]{}; ID3D11UnorderedAccessView* emptyUav=nullptr;
+    context_->CSSetShaderResources(0,2,emptyViews); context_->CSSetUnorderedAccessViews(0,1,&emptyUav,nullptr);
+    context_->CopyResource(slot->buffer.Get(),result_.Get()); slot->serial=++serial_;
+    context_->Flush(); // Submit to the driver; this does not wait for GPU completion.
+    return true;
+}
+bool Reducer::poll(std::vector<Color>& colors) {
+    bool updated=false;
+    // Serial check prevents a recycled older slot overwriting a newer delivered frame.
+    for(auto& s:slots_) if(s.serial) {
+        D3D11_MAPPED_SUBRESOURCE map{};
+        const auto hr=context_->Map(s.buffer.Get(),0,D3D11_MAP_READ,D3D11_MAP_FLAG_DO_NOT_WAIT,&map);
+        if(hr==DXGI_ERROR_WAS_STILL_DRAWING) continue;
+        check(hr,"Lecture resultat GPU");
+        if(s.serial>delivered_) {
+            colors.resize(config_.count()); const float* v=static_cast<const float*>(map.pData);
+            for(size_t i=0;i<colors.size();++i) colors[i]={v[i*4],v[i*4+1],v[i*4+2]};
+            delivered_=s.serial; updated=true;
+        }
+        context_->Unmap(s.buffer.Get(),0); s.serial=0;
+    }
+    return updated;
+}
+Capture::Capture(const Config& c) {
+    const auto list=screens();
+    if(size_t(c.monitor)>=list.size()) throw std::runtime_error("Ecran indisponible. Actualisez la liste.");
+    const auto& screen=list[c.monitor];
+    D3D_FEATURE_LEVEL level;
+    D3D_FEATURE_LEVEL requested[]{D3D_FEATURE_LEVEL_11_0};
+    check(D3D11CreateDevice(screen.adapter.Get(),D3D_DRIVER_TYPE_UNKNOWN,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,requested,1,D3D11_SDK_VERSION,&device_,&level,&context_),"Initialisation Direct3D 11");
+    ComPtr<IDXGIOutput5> output5;
+    if(SUCCEEDED(screen.output.As(&output5))) {
+        DXGI_FORMAT formats[]{DXGI_FORMAT_B8G8R8A8_UNORM,DXGI_FORMAT_R16G16B16A16_FLOAT};
+        const auto result=output5->DuplicateOutput1(device_.Get(),0,2,formats,&duplication_);
+        if(FAILED(result)&&result!=DXGI_ERROR_UNSUPPORTED&&result!=E_INVALIDARG) check(result,"Capture DXGI");
+    }
+    if(!duplication_) {
+        ComPtr<IDXGIOutput1> output1; check(screen.output.As(&output1),"Capture DXGI indisponible");
+        check(output1->DuplicateOutput(device_.Get(),&duplication_),"Capture DXGI indisponible sur cette session ou cet ecran");
+    }
+    DXGI_OUTDUPL_DESC desc{}; duplication_->GetDesc(&desc); rotation_=desc.Rotation;
+    reducer_=std::make_unique<Reducer>(device_.Get(),context_.Get(),c);
+}
+bool Capture::tick(std::vector<Color>& colors) {
+    bool changed=reducer_->poll(colors);
+    ComPtr<IDXGIResource> resource; DXGI_OUTDUPL_FRAME_INFO info{};
+    const auto hr=duplication_->AcquireNextFrame(0,&info,&resource);
+    if(hr==DXGI_ERROR_WAIT_TIMEOUT) return changed;
+    check(hr,"Capture interrompue, reconnexion");
+    struct Release { IDXGIOutputDuplication* p; ~Release(){p->ReleaseFrame();} } release{duplication_.Get()};
+    if(info.LastPresentTime.QuadPart!=0) {
+        ComPtr<ID3D11Texture2D> texture; check(resource.As(&texture),"Texture DXGI");
+        reducer_->submit(texture.Get(),rotation_);
+    }
+    return changed;
+}
+}

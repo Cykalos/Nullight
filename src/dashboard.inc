@@ -1,0 +1,147 @@
+HWND sidebarBrand=nullptr,sidebarSubtitle=nullptr,sidebarFooter=nullptr;
+void layoutSidebar(bool open){
+    if(open==sidebarOpen)return;sidebarOpen=open;
+    for(auto& [child,logical]:contentControls){auto r=contentRect(logical);MoveWindow(child,r.left,r.top,r.right-r.left,r.bottom-r.top,FALSE);}
+    SetWindowTextW(sidebarBrand,open?L"Nullight":L"N");MoveWindow(sidebarBrand,open?25:24,31,open?164:44,44,TRUE);
+    ShowWindow(sidebarSubtitle,open?SW_SHOW:SW_HIDE);ShowWindow(sidebarFooter,open?SW_SHOW:SW_HIDE);
+    for(int i=0;i<5;++i){SetPropW(navigation[i],L"nlCompact",reinterpret_cast<HANDLE>(INT_PTR(open?0:1)));MoveWindow(navigation[i],open?16:12,146+i*54,open?175:48,38,TRUE);}
+    backdropPage=-1;InvalidateRect(mainWindow,nullptr,FALSE);nl::ui::repaintChildren(mainWindow);
+}
+void updateSidebar(){
+    if(IsIconic(mainWindow))return;
+    POINT cursor{};GetCursorPos(&cursor);ScreenToClient(mainWindow,&cursor);RECT client{};GetClientRect(mainWindow,&client);
+    bool open=GetForegroundWindow()==mainWindow&&cursor.x>=0&&cursor.y>=0&&cursor.y<client.bottom&&cursor.x<(sidebarOpen?210:72);
+    layoutSidebar(open);
+}
+// Native UI only. Capture and output retain their independent clocks.
+void label(const wchar_t* text,int x,int y,int width,int height=26,bool onPanel=true){
+    auto h=control(L"STATIC",text,0,x,y,width,height);nl::ui::setBackdrop(h,onPanel);
+}
+HWND button(const wchar_t* text,int x,int y,int width,int id,int role=0){
+    auto h=control(L"BUTTON",text,WS_TABSTOP,x,y,width,38,id);nl::ui::style(h,role);return h;
+}
+void fieldAt(size_t index,int y,const wchar_t* title=nullptr){
+    auto& f=fields[index];const auto caption=title?title:f.label;
+    auto l=control(L"STATIC",caption,0,256,y+5,345,26);nl::ui::helpForLabel(l,caption);
+    if(index==19){
+        f.control=control(WC_COMBOBOXW,L"",CBS_DROPDOWN|CBS_AUTOHSCROLL|WS_TABSTOP,620,y,190,240);
+        for(const auto& port:nl::serialPorts())SendMessageW(f.control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(port.c_str()));
+        SetWindowTextW(f.control,setting(f.key,f.initial).c_str());
+    }else f.control=control(L"EDIT",setting(f.key,f.initial).c_str(),WS_BORDER|ES_AUTOHSCROLL|WS_TABSTOP,620,y,190,29);
+    nl::ui::helpForLabel(f.control,caption);
+}
+void refreshSummary(){
+    try{
+        auto c=readConfig();
+        auto value=std::to_wstring(c.count())+L" LED";SetWindowTextW(statLeds,value.c_str());
+        value=std::to_wstring(c.captureFps)+L" images/s";SetWindowTextW(statCapture,value.c_str());
+        SetWindowTextW(statState,engine.running()?L"En cours":L"À l'arrêt");
+        std::wostringstream s;s<<L"Gamma  "<<c.gamma<<L"\nLuminosité  "<<int(c.brightness*100+.5f)<<L" %\nContraste  "<<int(c.contrastStrength*100+.5f)<<L" %\nComp. blanc  "<<int(c.whiteCompensation*100+.5f)<<L" %\n\n"<<(c.averaging?L"Moyenne visuelle":L"Moyenne lumineuse")<<L"\n"<<L"Bords haut / bas  "<<c.depth*100<<L" %\nBords gauche / droite  "<<c.verticalDepth*100<<L" %\n"<<(c.customZones.empty()?L"Cadre automatique":L"Zones personnalisées");
+        SetWindowTextW(setupSummary,s.str().c_str());
+    }catch(...){SetWindowTextW(statState,L"À vérifier");}
+}
+void showPage(int next){
+    page=next;
+    const wchar_t* titles[]{L"Tableau de bord",L"Installation",L"Couleurs",L"Capture",L"Bien démarrer"};
+    const wchar_t* subtitles[]{L"La lumière de ton écran, au rythme de ton jeu.",L"Connecte le contrôleur et fais correspondre le cadre au ruban.",L"Retrouve les teintes et les nuances de ton image.",L"Ajuste la zone analysée et le coût de la capture.",L"Quelques repères pour régler et vérifier ton Ambilight."};
+    SetWindowTextW(pageTitle,titles[page]);SetWindowTextW(pageSubtitle,subtitles[page]);
+    for(int i=0;i<5;++i){for(auto h:pageControls[i])ShowWindow(h,i==page?SW_SHOW:SW_HIDE);nl::ui::style(navigation[i],i==page?2:4);InvalidateRect(navigation[i],nullptr,FALSE);}
+    ShowWindow(helpText,page>=1&&page<=3?SW_SHOW:SW_HIDE);ShowWindow(helpTitle,page>=1&&page<=3?SW_SHOW:SW_HIDE);
+    const wchar_t* introductions[]{
+        L"Clique un paramètre pour lire son rôle et un exemple.",
+        L"Cette page relie Nullight à ton ruban.\n\nChoisis USB / Adalight pour ton contrôleur, puis son port COM et le débit prévu par son firmware.\n\nDisposition règle quelle zone de l'image est associée à chaque LED.\n\nClique dans un champ pour son explication.",
+        L"Ces réglages changent la lumière du ruban, pas l'image de l'écran.\n\nLuminosité règle la puissance globale. Gamma règle surtout les tons moyens. Les gains équilibrent le rouge, le vert et le bleu.\n\nChange un seul réglage à la fois et compare la même scène.",
+        L"Profondeur : largeur de la bande analysée près des bords.\n\nCadences, précision et lissage : fréquence d'analyse, fréquence d'envoi au ruban et douceur des changements. Ce ne sont pas les FPS du jeu.\n\nMarges : bandes ignorées avec le cadre automatique. Avec tes zones personnalisées, utilise Disposition."
+    };
+    SetWindowTextW(helpText,introductions[page>=1&&page<=3?page:0]);
+    refreshSummary();InvalidateRect(mainWindow,nullptr,TRUE);
+}
+void createInterface(){
+    nl::ui::initialize();nl::ui::darkTitle(mainWindow);nl::ui::setMotionEnabled(setting(L"animatedTheme",L"1")==L"1");
+    font=CreateFontW(-16,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+    titleFont=CreateFontW(-30,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+    auto brand=control(L"STATIC",L"N",0,24,31,44,44);sidebarBrand=brand;nl::ui::setBackdrop(brand,false);SendMessageW(brand,WM_SETFONT,reinterpret_cast<WPARAM>(titleFont),TRUE);
+    sidebarSubtitle=control(L"STATIC",L"AMBIANCE EN JEU",0,26,80,173,26);ShowWindow(sidebarSubtitle,SW_HIDE);
+    const wchar_t* nav[]{L"Tableau de bord",L"Installation",L"Couleurs",L"Capture",L"Aide"};
+    for(int i=0;i<5;++i){navigation[i]=button(nav[i],12,146+i*54,48,200+i,4);SetPropW(navigation[i],L"nlCompact",reinterpret_cast<HANDLE>(1));nl::ui::tooltip(navigation[i],nav[i]);}
+    sidebarFooter=control(L"STATIC",L"0.6.3  •  Version de test\n\nCapture GPU\nFond animé",0,26,657,167,105);ShowWindow(sidebarFooter,SW_HIDE);
+    pageTitle=control(L"STATIC",L"",0,232,30,920,42);nl::ui::setBackdrop(pageTitle,false);SendMessageW(pageTitle,WM_SETFONT,reinterpret_cast<WPARAM>(titleFont),TRUE);
+    pageSubtitle=control(L"STATIC",L"",0,234,79,916,26);nl::ui::setBackdrop(pageSubtitle,false);
+    helpTitle=control(L"STATIC",L"COMPRENDRE CE RÉGLAGE",0,880,143,252,32);
+    helpText=control(L"STATIC",L"",0,880,190,248,421);nl::ui::setHelpTarget(helpText);
+    // Geometry and timing live in the dedicated editors; retain their persisted fields.
+    for(size_t i=0;i<10;++i){auto& f=fields[i];f.control=control(L"EDIT",setting(f.key,f.initial).c_str(),0,0,0,1,1);ShowWindow(f.control,SW_HIDE);}
+    buildingPage=0;
+    label(L"RUBAN CONFIGURÉ",252,140,250);label(L"CAPTURE DEMANDÉE",568,140,250);label(L"ÉTAT",884,140,244);
+    statLeds=control(L"STATIC",L"",0,252,174,250,36);statCapture=control(L"STATIC",L"",0,568,174,250,36);statState=control(L"STATIC",L"",0,884,174,244,36);
+    for(auto h:{statLeds,statCapture,statState})SendMessageW(h,WM_SETFONT,reinterpret_cast<WPARAM>(titleFont),TRUE);
+    label(L"APERÇU DES COULEURS",252,263,350);
+    button(L"À quoi ça sert ?",643,255,169,110);
+    previewTransitions=control(L"BUTTON",L"Voir le lissage",BS_AUTOCHECKBOX|WS_TABSTOP,252,292,145,23,111);
+    nl::ui::tooltip(previewTransitions,L"Décoché : avant/après sur la même image, pour comparer seulement les réglages de couleur. Coché : montre aussi les transitions réelles ; des teintes de l'image précédente peuvent alors rester brièvement en bas. Cela ne change pas l'éclairage.");
+    auto imageLabel=control(L"STATIC",L"Sur ton écran",0,252,322,145,26);
+    nl::ui::tooltip(imageLabel,L"Couleurs moyennes des zones capturées, avant calibration. Parcours : haut → droite → bas → gauche. Les fenêtres visibles font partie de la capture.");
+    auto ledLabel=control(L"STATIC",L"Après réglages",0,252,375,145,26);
+    previewAfterLabel=ledLabel;
+    nl::ui::tooltip(ledLabel,L"Comparaison sur la même image après calibration. Coche Voir le lissage pour inclure les transitions, qui peuvent garder brièvement une ancienne couleur. Il s'agit d'une estimation, pas d'une mesure des LED ni du mur.");
+    previewDetail=control(L"STATIC",L"Même image sur les deux lignes · clique une case pour voir sa LED.",0,252,404,560,27);
+    label(L"Mode",252,439,105);
+    modeControl=control(WC_COMBOBOXW,L"",CBS_DROPDOWNLIST|WS_TABSTOP,365,434,447,270);
+    for(const auto* s:{L"Capture écran",L"Mire rouge",L"Mire verte",L"Mire bleue",L"Mire blanche",L"Mire LED mobile / sens du ruban",L"Repérer LED 1 (blanche)",L"Sens : LED 1 rouge, LED 2 verte"})SendMessageW(modeControl,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(s));
+    SendMessageW(modeControl,CB_SETCURSEL,0,0);nl::ui::helpForLabel(modeControl,L"Mode");
+    label(L"TON PROFIL",880,263,248);setupSummary=control(L"STATIC",L"",0,880,304,248,196);
+    label(L"SUIVI DE LA CAPTURE",252,544,870);
+    statusWindow=control(L"STATIC",L"Prêt. Vérifie le port et le débit, puis applique tes réglages pour démarrer.",0,252,576,878,76);
+    buildingPage=1;
+    label(L"CONNEXION ET CONTRÔLEUR",256,143,370);
+    button(L"Actualiser",682,134,128,104);
+    label(L"Connexion",256,192,345);protocolControl=control(WC_COMBOBOXW,L"",CBS_DROPDOWNLIST|WS_TABSTOP,620,187,190,180);
+    for(const auto* s:{L"Simulation",L"WLED / DDP réseau",L"USB / Adalight"})SendMessageW(protocolControl,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(s));
+    int protocol=0;try{protocol=std::stoi(setting(L"protocol",L"0"));}catch(...){}
+    SendMessageW(protocolControl,CB_SETCURSEL,protocol>=0&&protocol<=2?protocol:0,0);nl::ui::helpForLabel(protocolControl,L"Connexion");
+    fieldAt(19,238,L"Port USB");fieldAt(20,289,L"Débit USB du firmware");fieldAt(18,340);
+    label(L"Ordre des couleurs",256,396,345);orderControl=control(WC_COMBOBOXW,L"",CBS_DROPDOWNLIST|WS_TABSTOP,620,391,190,180);
+    for(const auto* s:{L"RGB",L"GRB",L"BGR",L"RBG",L"GBR",L"BRG"})SendMessageW(orderControl,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(s));
+    int order=0;try{order=std::stoi(setting(L"order",L"0"));}catch(...){}
+    SendMessageW(orderControl,CB_SETCURSEL,order>=0&&order<=5?order:0,0);nl::ui::helpForLabel(orderControl,L"Ordre des couleurs");
+    label(L"PLACEMENT DU RUBAN",256,462,530);
+    auto layout=button(L"Configurer la disposition des LED…",256,500,554,106);
+    nl::ui::tooltip(layout,L"Nombre de LED par côté, première LED, sens, aperçu numéroté et édition de chaque zone. Convention : écran vu de face. L'ouverture de cet éditeur arrête la capture et envoie le noir aux LED.");
+    label(L"Repère LED 1 en rouge et LED 2 en vert depuis le mode de test\ndu tableau de bord pour vérifier le sens physique du ruban.",256,558,554,63);
+    buildingPage=2;
+    label(L"LUMINOSITÉ ET ÉQUILIBRE",256,143,554);
+    fieldAt(10,190,L"Luminosité (%)");fieldAt(11,240);fieldAt(12,290,L"Gain rouge (0 à 3)");fieldAt(13,340,L"Gain vert (0 à 3)");fieldAt(14,390,L"Gain bleu (0 à 3)");fieldAt(15,440,L"Seuil noir linéaire (%)");
+    auto colors=button(L"Calibration avancée…",256,500,554,107);
+    nl::ui::tooltip(colors,L"Saturation, gamma par canal et contraste naturel. Conserve tes valeurs actuelles pendant les comparaisons. L'ouverture de cet éditeur arrête la capture et envoie le noir aux LED.");
+    label(L"Commence avec les gains et la saturation à 1.\nCompare une scène fixe et change un seul réglage à la fois.",256,558,554,63);
+    buildingPage=3;
+    label(L"SOURCE ET ZONES DE CAPTURE",256,143,554);
+    label(L"Écran source",256,185,554);monitorControl=control(WC_COMBOBOXW,L"",CBS_DROPDOWNLIST|WS_TABSTOP,256,216,554,240);nl::ui::helpForLabel(monitorControl,L"Écran source");
+    auto depth=button(L"Profondeur des bords…",256,274,554,109);nl::ui::helpForLabel(depth,L"Profondeur de capture");
+    label(L"Règle la distance lue vers le centre, séparément sur les deux axes.",256,322,554,27);
+    auto perf=button(L"Cadences, précision et lissage…",256,367,554,108);nl::ui::tooltip(perf,L"Choisis combien de fois l'écran est analysé, combien de messages sont envoyés au ruban et à quelle vitesse il passe d'une couleur à l'autre. Ces réglages ne sont pas les FPS du jeu.");
+    fieldAt(16,443,L"Marge gauche / droite (%)");fieldAt(17,493,L"Marge haut / bas (%)");fieldAt(21,543,L"Blanc HDR (nits, expérimental)");
+    label(L"Les marges sont grisées lorsque des zones personnalisées sont utilisées.",256,590,554,44);
+    buildingPage=4;
+    label(L"01   INSTALLER LE RUBAN",258,147,400);
+    label(L"Dans Installation, choisis la connexion, le port et le débit attendus par ton contrôleur. Configure ensuite la disposition. Le cadre est toujours représenté avec l'écran vu de face.\n\nUtilise les mires rouge, verte et bleue pour vérifier l'ordre RGB, puis les repères LED 1 / LED 2 pour le départ et le sens.",258,191,425,145);
+    label(L"02   RETROUVER LES BONNES TEINTES",258,368,425);
+    label(L"Dans Capture, une faible profondeur évite de prendre les couleurs trop loin des bords. Dans Couleurs, garde ton gamma actuel pour comparer sans changer plusieurs réglages.\n\nConserve les gains et les gamma par canal à 1 au départ. Le contraste naturel reste facultatif : 0 le désactive.",258,412,425,155);
+    label(L"03   JOUER ET VÉRIFIER",715,147,400);
+    label(L"Applique et démarre, puis réduis la fenêtre pour jouer. L'aperçu et le suivi visuel sont suspendus quand la fenêtre est réduite ; la capture et l'éclairage continuent.\n\nLe fond animé se met en pause lorsque Nullight passe à l’arrière-plan ou est réduit. Une cadence de capture de 15 ou 30 images/s peut suffire ; la sortie LED reste lissée à sa propre cadence.",715,191,409,200);
+    label(L"04   PARTAGER UN RETOUR",715,401,400);
+    label(L"Utilise Exporter le diagnostic, puis note la scène, le réglage et ce qui te semble incorrect. Une capture d'écran aide à comparer les zones de l'image.\n\nL'aperçu LED est une estimation. Le rendu du ruban, les reflets du mur et les FPS du jeu restent à vérifier chez toi.",715,445,409,149);
+    auto motion=control(L"BUTTON",L"Animer le fond Nebula",BS_AUTOCHECKBOX|WS_TABSTOP,715,610,409,25,112);SendMessageW(motion,BM_SETCHECK,nl::ui::motionEnabled()?BST_CHECKED:BST_UNCHECKED,0);nl::ui::tooltip(motion,L"Anime les aurores du fond quand Nullight est au premier plan. En arrière-plan ou réduit, le décor est figé pour économiser les ressources. Décocher conserve un décor fixe. Ce réglage ne modifie pas la capture ni les LED.");
+    buildingPage=-1;
+    auto start=button(L"Appliquer et démarrer",252,703,244,101,1);nl::ui::tooltip(start,L"Enregistre les réglages, ouvre la sortie puis démarre la capture. Si le contrôleur est inaccessible, la capture ne démarre pas.");
+    auto stop=button(L"Arrêter et éteindre",508,703,232,102,3);nl::ui::tooltip(stop,L"Arrête la capture et tente d'envoyer une trame noire avant de fermer la connexion. L'extinction physique dépend du contrôleur.");
+    auto mire=button(L"Mire écran",752,703,170,105);nl::ui::tooltip(mire,L"Ouvre quatre zones colorées sur le moniteur capturé, après démarrage en mode Capture écran. Échap ou clic ferme la mire.");
+    auto report=button(L"Exporter le diagnostic",934,703,198,103);nl::ui::tooltip(report,L"Enregistre la configuration et les compteurs techniques dans un fichier texte à côté du logiciel. Il ne mesure pas les FPS du jeu ni les LED physiques.");
+}
+void paintDashboard(HDC dc,int width,int height){
+    nl::ui::backgroundPaint(dc,width,height);nl::ui::sidebar(dc,{0,0,sidebarOpen?208:72,height});
+    if(page==0){for(auto r:{RECT{232,120,520,224},RECT{548,120,836,224},RECT{864,120,1152,224},RECT{232,242,836,502},RECT{860,242,1152,502},RECT{232,524,1152,666}})nl::ui::card(dc,contentRect(r));}
+    else if(page<=3){nl::ui::card(dc,contentRect({232,120,836,642}));nl::ui::card(dc,contentRect({860,120,1152,642}));}
+    else nl::ui::card(dc,contentRect({232,120,1152,642}));
+    nl::ui::card(dc,contentRect({232,684,1152,765}));
+}

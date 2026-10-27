@@ -1,0 +1,44 @@
+#pragma once
+#include "core.h"
+#include <d3d11.h>
+#include <dxgi1_6.h>
+#include <wrl/client.h>
+#include <array>
+#include <memory>
+
+namespace nl {
+using Microsoft::WRL::ComPtr;
+struct Screen { ComPtr<IDXGIAdapter1> adapter; ComPtr<IDXGIOutput> output; DXGI_OUTPUT_DESC desc{}; };
+std::vector<Screen> screens();
+// Shared GPU reducer used by production capture and synthetic integration tests.
+class Reducer {
+    struct Slot { ComPtr<ID3D11Buffer> buffer; uint64_t serial{}; };
+    ComPtr<ID3D11Device> device_;
+    ComPtr<ID3D11DeviceContext> context_;
+    ComPtr<ID3D11ComputeShader> shader_;
+    ComPtr<ID3D11Buffer> zones_, constants_, result_;
+    ComPtr<ID3D11ShaderResourceView> zoneView_;
+    ComPtr<ID3D11UnorderedAccessView> resultView_;
+    ComPtr<ID3D11Texture2D> input_;
+    ComPtr<ID3D11ShaderResourceView> inputView_;
+    std::array<Slot,3> slots_;
+    uint64_t serial_ = 0, delivered_ = 0;
+    Config config_;
+public:
+    Reducer(ID3D11Device* device, ID3D11DeviceContext* context, const Config& config);
+    bool submit(ID3D11Texture2D* texture, DXGI_MODE_ROTATION rotation);
+    bool poll(std::vector<Color>& colors);
+};
+class Capture {
+    ComPtr<ID3D11Device> device_;
+    ComPtr<ID3D11DeviceContext> context_;
+    ComPtr<IDXGIOutputDuplication> duplication_;
+    std::unique_ptr<Reducer> reducer_;
+    DXGI_MODE_ROTATION rotation_{};
+public:
+    explicit Capture(const Config& c);
+    // false is normal for an unchanged desktop or busy GPU. Exceptions trigger reconnect.
+    bool tick(std::vector<Color>& colors);
+};
+void check(HRESULT hr, const char* operation);
+}

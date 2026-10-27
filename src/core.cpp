@@ -1,0 +1,257 @@
+#include "core.h"
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <fstream>
+#include <filesystem>
+#include <sstream>
+#include <iomanip>
+#include <locale>
+
+namespace nl {
+std::vector<LedPoint> physicalPositions(const Config& config){
+    config.validate();if(!config.ledPositions.empty())return config.ledPositions;
+    std::vector<LedPoint> result(config.count());int counts[]{config.top,config.right,config.bottom,config.left};
+    for(size_t led=0;led<result.size();++led){auto index=zoneIndex(led,config);int edge=0;while(edge<3&&index>=size_t(counts[edge])){index-=counts[edge];++edge;}
+        float along=(float(index)+.5f)/counts[edge];
+        result[led]=edge==0?LedPoint{along,0}:edge==1?LedPoint{1,along}:edge==2?LedPoint{1-along,1}:LedPoint{0,1-along};
+    }return result;
+}
+void placePhysicalLed(Config& config,int led,LedPoint point){
+    if(led<0||led>=config.count()||!std::isfinite(point.x)||!std::isfinite(point.y)||point.x<0||point.x>1||point.y<0||point.y>1)throw std::runtime_error("Position de LED invalide.");
+    auto next=config;next.ledPositions=physicalPositions(config);next.ledPositions[led]=point;
+    auto zones=makeZones(config);auto& z=zones[zoneIndex(size_t(led),config)];float w=z.right-z.left,h=z.bottom-z.top;
+    z.left=std::clamp(point.x-w/2,0.f,1-w);z.top=std::clamp(point.y-h/2,0.f,1-h);z.right=z.left+w;z.bottom=z.top+h;
+    next.customZones=std::move(zones);next.validate();config=std::move(next);
+}
+std::array<std::vector<size_t>,4> screenWalk(const Config& config){
+    const auto points=physicalPositions(config);std::array<std::vector<size_t>,4> groups;
+    for(size_t i=0;i<points.size();++i){auto p=points[i];float distances[]{p.y,1-p.x,1-p.y,p.x};auto edge=std::min_element(distances,distances+4)-distances;groups[edge].push_back(i);}
+    for(int edge=0;edge<4;++edge)std::stable_sort(groups[edge].begin(),groups[edge].end(),[&](size_t a,size_t b){float va=edge%2==0?points[a].x:points[a].y,vb=edge%2==0?points[b].x:points[b].y;return edge<2?va<vb:va>vb;});return groups;
+}
+std::vector<LedPoint> readPositions(const std::wstring& file){
+    std::ifstream input{std::filesystem::path(file)};input.imbue(std::locale::classic());if(!input)throw std::runtime_error("Lecture du placement LED impossible.");
+    std::vector<LedPoint> values;std::string line;while(std::getline(input,line)){if(line.empty()||line[0]=='#')continue;std::istringstream row(line);row.imbue(std::locale::classic());LedPoint p;std::string extra;
+        if(!(row>>p.x>>p.y)||(row>>extra)||!std::isfinite(p.x)||!std::isfinite(p.y)||p.x<0||p.x>1||p.y<0||p.y>1)throw std::runtime_error("Placement LED invalide : deux nombres entre 0 et 1 par ligne.");
+        values.push_back(p);if(values.size()>4096)throw std::runtime_error("Trop de positions LED.");}
+    if(values.empty())throw std::runtime_error("Placement LED vide.");return values;
+}
+void writePositions(const std::wstring& file,std::span<const LedPoint> positions){
+    Config validation;validation.top=int(positions.size());validation.right=validation.bottom=validation.left=0;validation.ledPositions.assign(positions.begin(),positions.end());validation.validate();
+    std::ofstream output{std::filesystem::path(file)};output.imbue(std::locale::classic());if(!output)throw std::runtime_error("Enregistrement du placement LED impossible.");
+    output<<"# Nullight positions v1: physical cable order, x y (0..1)\n"<<std::setprecision(9);for(auto p:positions)output<<p.x<<' '<<p.y<<'\n';if(!output)throw std::runtime_error("Ecriture du placement LED incomplete.");
+}
+ColorComparison compareColors(std::span<const Color> source,std::span<const Color> processed,const Config& config){
+    auto c=config;c.order="RGB";c.offset=0;c.reverse=false;ColorComparison result;result.corrected=encode(processed,c);
+    c.brightness=1;c.gamma=1;c.channelGamma={1,1,1};c.gain={1,1,1};c.saturation=1;c.black=0;c.contrastStrength=0;c.whiteCompensation=0;result.source=encode(source,c);return result;
+}
+Color referenceColor(float x,float y,int style){
+    x=std::clamp(x,0.f,1.f);y=std::clamp(y,0.f,1.f);
+    if(style==0)return y<.5f?(x<.5f?Color{1,0,0}:Color{0,1,0}):(x<.5f?Color{0,0,1}:Color{1,1,0});
+    if(style==2){float v=.02f+.78f*x;return {v,v,v};}
+    float hue=x*5.999f;int sector=int(hue);float f=hue-sector;
+    Color c;switch(sector){case 0:c={1,f,0};break;case 1:c={1-f,1,0};break;case 2:c={0,1,f};break;case 3:c={0,1-f,1};break;case 4:c={f,0,1};break;default:c={1,0,1-f};}
+    float light=.25f+.75f*(1-y);return {c.r*light,c.g*light,c.b*light};
+}
+void setPhysicalZone(Config& config,int physicalLed,Zone zone){
+    if(physicalLed<0||physicalLed>=config.count())throw std::runtime_error("Numero de LED invalide.");
+    auto next=config;next.customZones=makeZones(config);next.customZones[zoneIndex(size_t(physicalLed),config)]=zone;next.validate();config=std::move(next);
+}
+std::vector<uint8_t> layoutTestFrame(const Config& config,int selected,bool identify,int style){
+    config.validate();if(selected<0||selected>=config.count()||style<0||style>2)throw std::runtime_error("Test de disposition invalide.");
+    auto output=config;output.brightness=std::min(config.brightness,.35f);output.contrastStrength=0;output.whiteCompensation=0;
+    std::vector<Color> colors(config.count());
+    if(identify)colors[zoneIndex(size_t(selected),config)]={1,1,1};
+    else{
+        const auto zones=makeZones(config);
+        for(size_t i=0;i<zones.size();++i){const auto z=zones[i];Color sum{};
+            for(int y=0;y<9;++y)for(int x=0;x<9;++x){auto v=referenceColor(z.left+(z.right-z.left)*(x+.5f)/9,z.top+(z.bottom-z.top)*(y+.5f)/9,style);
+                if(config.averaging==0)v={srgbToLinear(v.r),srgbToLinear(v.g),srgbToLinear(v.b)};
+                sum.r+=v.r;sum.g+=v.g;sum.b+=v.b;}
+            sum={sum.r/81,sum.g/81,sum.b/81};
+            if(config.averaging==1)sum={srgbToLinear(sum.r),srgbToLinear(sum.g),srgbToLinear(sum.b)};
+            colors[i]=sum;
+        }
+    }
+    return encode(colors,output);
+}
+void Config::validate() const {
+    auto finiteRange=[](float v,float lo,float hi){return std::isfinite(v)&&v>=lo&&v<=hi;};
+    if(top<0||right<0||bottom<0||left<0||top>4096||right>4096||bottom>4096||left>4096||count()<1||count()>4096)
+        throw std::runtime_error("Le total doit etre compris entre 1 et 4096 LED.");
+    if(monitor<0||fps<1||fps>144||captureFps<1||captureFps>144||offset<0||offset>=count()||protocol<0||protocol>2||baud<9600||baud>4000000)
+        throw std::runtime_error("Ecran, cadence, decalage, protocole ou debit invalide.");
+    if(samples!=64&&samples!=256&&samples!=1024) throw std::runtime_error("Echantillons : 64, 256 ou 1024.");
+    if(averaging<0||averaging>1)throw std::runtime_error("Methode de calcul des couleurs invalide.");
+    if(!finiteRange(depth,.005f,.5f)||!finiteRange(verticalDepth,.005f,.5f)||!finiteRange(cropX,0,.4f)||!finiteRange(cropY,0,.4f)||
+       !finiteRange(smoothMs,0,1000)||!finiteRange(brightness,0,1)||!finiteRange(gamma,.1f,4)||
+       !finiteRange(gain.r,0,3)||!finiteRange(gain.g,0,3)||!finiteRange(gain.b,0,3)||
+       !finiteRange(black,0,.1f)||!finiteRange(hdrWhite,80,1000))
+        throw std::runtime_error("Reglage couleur ou geometrie hors limites.");
+    if(!finiteRange(whiteCompensation,0,1))throw std::runtime_error("Compensation du blanc : 0 a 100 % attendus.");
+    if(!finiteRange(contrastStrength,0,1)||!finiteRange(saturation,0,3)||!finiteRange(channelGamma.r,.1f,4)||!finiteRange(channelGamma.g,.1f,4)||!finiteRange(channelGamma.b,.1f,4))throw std::runtime_error("Contraste, saturation ou gamma RGB hors limites.");
+    if(!customZones.empty()&&customZones.size()!=size_t(count()))throw std::runtime_error("Le nombre de zones personnalisees doit correspondre au nombre de LED.");
+    if(!ledPositions.empty()&&ledPositions.size()!=size_t(count()))throw std::runtime_error("Le placement doit contenir une position par LED physique.");
+    for(auto p:ledPositions)if(!finiteRange(p.x,0,1)||!finiteRange(p.y,0,1))throw std::runtime_error("Position LED hors de l'ecran.");
+    for(const auto& z:customZones)if(!finiteRange(z.left,0,1)||!finiteRange(z.right,0,1)||!finiteRange(z.top,0,1)||!finiteRange(z.bottom,0,1)||z.left>=z.right||z.top>=z.bottom)throw std::runtime_error("Zone personnalisee invalide : coordonnees entre 0 et 1, surface positive.");
+    auto sorted=order; std::sort(sorted.begin(),sorted.end());
+    if(sorted!="BGR") throw std::runtime_error("Ordre couleur attendu : RGB, RBG, GRB, GBR, BRG ou BGR.");
+    if(protocol==1&&host.empty()) throw std::runtime_error("Adresse IPv4 du controleur manquante.");
+    if(protocol==2&&(serial.size()<4||serial.substr(0,3)!=L"COM"||serial.find_first_not_of(L"0123456789",3)!=std::wstring::npos))
+        throw std::runtime_error("Port USB attendu : COM3, COM10, etc.");
+}
+std::vector<Zone> makeZones(const Config& c) {
+    c.validate(); if(!c.customZones.empty())return c.customZones;
+    std::vector<Zone> z; z.reserve(c.count());
+    const float x=c.cropX,y=c.cropY,w=1-2*x,h=1-2*y,d=c.depth;
+    for(int i=0;i<c.top;++i) z.push_back({x+w*i/c.top,y,x+w*(i+1)/c.top,y+h*d});
+    for(int i=0;i<c.right;++i) z.push_back({x+w*(1-c.verticalDepth),y+h*i/c.right,x+w,y+h*(i+1)/c.right});
+    for(int i=0;i<c.bottom;++i) z.push_back({x+w*(1-float(i+1)/c.bottom),y+h*(1-d),x+w*(1-float(i)/c.bottom),y+h});
+    for(int i=0;i<c.left;++i) z.push_back({x,y+h*(1-float(i+1)/c.left),x+w*c.verticalDepth,y+h*(1-float(i)/c.left)});
+    return z;
+}
+size_t zoneIndex(size_t i,const Config& c) {
+    const auto n=size_t(c.count());
+    return c.reverse?(size_t(c.offset)+n-i%n)%n:(i+size_t(c.offset))%n;
+}
+size_t physicalIndex(size_t zone,const Config& c){const auto n=size_t(c.count());return c.reverse?(size_t(c.offset)+n-zone%n)%n:(zone+n-size_t(c.offset))%n;}
+int startOffset(const Config& c,int edge,float position) {
+    c.validate();
+    if(edge<0||edge>3||!std::isfinite(position)||position<0||position>1)throw std::runtime_error("Position de depart invalide.");
+    const int counts[]{c.top,c.right,c.bottom,c.left};
+    if(counts[edge]==0)throw std::runtime_error("Le cote choisi ne contient aucune LED.");
+    int local=std::min(counts[edge]-1,int(position*counts[edge]));
+    if(edge>=2)local=counts[edge]-1-local;
+    int offset=local;for(int i=0;i<edge;++i)offset+=counts[i];return offset;
+}
+std::vector<Zone> physicalZones(const Config& c) {
+    const auto zones=makeZones(c);std::vector<Zone> mapped(zones.size());
+    for(size_t i=0;i<zones.size();++i)mapped[i]=zones[zoneIndex(i,c)];return mapped;
+}
+void resizeCaptureDepth(Config& c,float horizontal,float vertical) {
+    c.validate();auto next=c;next.depth=horizontal;next.verticalDepth=vertical;next.validate();
+    // Preserve imported layout, tangential boundaries, starting LED and wiring order.
+    for(size_t i=0;i<next.customZones.size();++i){
+        auto& zone=next.customZones[i];
+        if(i<size_t(c.top))zone.bottom=std::min(1.f,zone.top+horizontal);
+        else if(i<size_t(c.top+c.right))zone.left=std::max(0.f,zone.right-vertical);
+        else if(i<size_t(c.top+c.right+c.bottom))zone.top=std::max(0.f,zone.bottom-horizontal);
+        else zone.right=std::min(1.f,zone.left+vertical);
+    }
+    next.validate();c=std::move(next);
+}
+std::vector<Zone> readZones(const std::wstring& file) {
+    std::ifstream input{std::filesystem::path(file)};input.imbue(std::locale::classic());
+    if(!input)throw std::runtime_error("Impossible de lire le fichier de zones.");
+    std::vector<Zone> zones;std::string line;
+    while(std::getline(input,line)) {
+        if(line.empty()||line[0]=='#')continue;
+        std::istringstream row(line);row.imbue(std::locale::classic());nl::Zone z;std::string extra;
+        if(!(row>>z.left>>z.top>>z.right>>z.bottom)||(row>>extra))throw std::runtime_error("Fichier de zones invalide : quatre nombres attendus par ligne.");
+        zones.push_back(z);if(zones.size()>4096)throw std::runtime_error("Trop de zones.");
+    }
+    if(zones.empty())throw std::runtime_error("Fichier de zones vide.");
+    Config c;c.top=int(zones.size());c.right=c.bottom=c.left=0;c.customZones=zones;c.validate();return zones;
+}
+void writeZones(const std::wstring& file,std::span<const Zone> zones) {
+    Config c;c.top=int(zones.size());c.right=c.bottom=c.left=0;c.customZones.assign(zones.begin(),zones.end());c.validate();
+    std::ofstream output{std::filesystem::path(file)};output.imbue(std::locale::classic());
+    if(!output)throw std::runtime_error("Impossible d'enregistrer les zones.");
+    output<<"# Nullight zones v1: left top right bottom (0..1)\n"<<std::setprecision(9);
+    for(const auto& z:zones)output<<z.left<<' '<<z.top<<' '<<z.right<<' '<<z.bottom<<'\n';
+    if(!output)throw std::runtime_error("Ecriture des zones incomplete.");
+}
+float srgbToLinear(float v) { return v<=.04045f?v/12.92f:std::pow((v+.055f)/1.055f,2.4f); }
+float linearToSrgb(float v) { v=std::clamp(v,0.f,1.f); if(v==1.f)return 1.f; return v<=.0031308f?12.92f*v:1.055f*std::pow(v,1/2.4f)-.055f; }
+Color estimateLedSrgb(Color pwm){return {linearToSrgb(pwm.r),linearToSrgb(pwm.g),linearToSrgb(pwm.b)};}
+float smoothingAlpha(float dtMs,float tauMs) {return tauMs<=0?1.f:-std::expm1(-std::max(0.f,dtMs)/tauMs);}
+void smooth(std::span<Color> state,std::span<const Color> target,float a) {
+    if(state.size()!=target.size()) throw std::runtime_error("Taille de lissage incoherente.");
+    a=std::clamp(a,0.f,1.f);
+    for(size_t i=0;i<state.size();++i) {
+        state[i].r+=(target[i].r-state[i].r)*a;
+        state[i].g+=(target[i].g-state[i].g)*a;
+        state[i].b+=(target[i].b-state[i].b)*a;
+    }
+}
+static float luminance(const Color& v){return .2126f*v.r+.7152f*v.g+.0722f*v.b;}
+void NaturalContrast::apply(std::span<Color> colors,const Config& config,float dtMs) {
+    if(config.contrastStrength==0||colors.empty())return; // Exact bypass, including no statistics.
+    if(!std::isfinite(config.contrastStrength)||config.contrastStrength<0||config.contrastStrength>1)throw std::runtime_error("Force du contraste invalide.");
+    double sum=0;size_t count=0;float low=0,high=0;
+    constexpr float floor=1e-6f;
+    for(auto& value:colors){
+        if(!std::isfinite(value.r)||!std::isfinite(value.g)||!std::isfinite(value.b)){value={};continue;}
+        const float y=luminance(value);
+        if(y<=floor||!std::isfinite(y)||std::max({value.r,value.g,value.b})<config.black)continue;
+        const float logY=std::log(y);sum+=logY;
+        if(count==0)low=high=logY;else{low=std::min(low,logY);high=std::max(high,logY);}++count;
+    }
+    if(count==0)return; // Black stays black; do not adapt toward sensor/quantization noise.
+    const float targetReference=float(sum/count);
+    if(!initialized_){logReference_=targetReference;initialized_=true;}
+    else logReference_+=smoothingAlpha(dtMs,250.f)*(targetReference-logReference_);
+    if(high-low<.02f)return; // A uniform scene is never globally brightened or darkened.
+    for(auto& value:colors){
+        const float y=luminance(value);
+        if(y<=floor||!std::isfinite(y)||std::max({value.r,value.g,value.b})<config.black)continue;
+        const float relative=(std::log(y)-logReference_)*1.44269504f;
+        float gain=1.f+.30f*config.contrastStrength*std::tanh(relative);
+        const float peak=std::max({value.r,value.g,value.b});
+        // Clip the gain, not individual channels: preserve hue at the gamut boundary.
+        if(gain>1.f&&peak>0)gain=std::max(1.f,std::min(gain,1.f/peak));
+        value.r*=gain;value.g*=gain;value.b*=gain;
+    }
+}
+std::vector<uint8_t> encode(std::span<const Color> linear,const Config& c) {
+    if(linear.size()!=size_t(c.count())) throw std::runtime_error("Nombre de couleurs incoherent.");
+    std::vector<uint8_t> bytes(linear.size()*3);
+    for(size_t i=0;i<linear.size();++i) {
+        const size_t index=zoneIndex(i,c);
+        auto v=linear[index];
+        if(c.contrastStrength>0&&std::max({v.r,v.g,v.b})<c.black)v={};
+        const float luminance=.2126f*v.r+.7152f*v.g+.0722f*v.b;
+        v={std::max(0.f,luminance+(v.r-luminance)*c.saturation),std::max(0.f,luminance+(v.g-luminance)*c.saturation),std::max(0.f,luminance+(v.b-luminance)*c.saturation)};
+        auto channel=[&](float a,float gain,float exponent){
+            if(!std::isfinite(a)||a<(c.contrastStrength>0?0.f:c.black)) return 0.f;
+            const auto s=linearToSrgb(a*gain);
+            return std::pow(std::clamp(s,0.f,1.f),c.gamma*exponent);
+        };
+        Color pwm{channel(v.r,c.gain.r,c.channelGamma.r),channel(v.g,c.gain.g,c.channelGamma.g),channel(v.b,c.gain.b,c.channelGamma.b)};
+        if(c.whiteCompensation>0){
+            // Trilinear RGB-cube mixture: keep primary vertices, attenuate secondary
+            // and white vertices independently. Work on post-gamma drive values.
+            const float secondary=1/(1+c.whiteCompensation),white=1/(1+2*c.whiteCompensation);
+            auto mix=[&](float own,float a,float b){return own*((1-a)*(1-b)+secondary*(a*(1-b)+(1-a)*b)+white*a*b);};
+            pwm={mix(pwm.r,pwm.g,pwm.b),mix(pwm.g,pwm.r,pwm.b),mix(pwm.b,pwm.r,pwm.g)};
+        }
+        auto byte=[&](float value){return uint8_t(std::lround(std::clamp(value*c.brightness,0.f,1.f)*255));};
+        std::array<uint8_t,3> rgb{byte(pwm.r),byte(pwm.g),byte(pwm.b)};
+        for(int j=0;j<3;++j) bytes[i*3+j]=rgb[c.order[j]=='R'?0:c.order[j]=='G'?1:2];
+    }
+    return bytes;
+}
+std::vector<std::vector<uint8_t>> ddpPackets(std::span<const uint8_t> rgb,uint8_t sequence) {
+    if(rgb.empty()||rgb.size()%3) throw std::runtime_error("Trame RGB vide ou incomplete.");
+    std::vector<std::vector<uint8_t>> packets;
+    constexpr size_t chunk=1440; // Fits a standard 1500-byte MTU including IP/UDP.
+    for(size_t off=0;off<rgb.size();off+=chunk) {
+        const auto len=std::min(chunk,rgb.size()-off);
+        std::vector<uint8_t> p(10+len);
+        p[0]=uint8_t(0x40|(off+len==rgb.size()?1:0)); // v1 + PUSH only on last fragment
+        p[1]=sequence?uint8_t((sequence-1+packets.size())%15+1):0;
+        p[2]=0x0B; p[3]=1; // Standard RGB, 8 bits/channel, display destination.
+        for(int i=0;i<4;++i) p[4+i]=uint8_t(off>>(24-8*i));
+        p[8]=uint8_t(len>>8); p[9]=uint8_t(len);
+        std::copy_n(rgb.begin()+off,len,p.begin()+10); packets.push_back(std::move(p));
+    }
+    return packets;
+}
+std::vector<uint8_t> adalightPacket(std::span<const uint8_t> rgb) {
+    if(rgb.empty()||rgb.size()%3||rgb.size()/3>65536) throw std::runtime_error("Trame Adalight invalide.");
+    auto count=rgb.size()/3-1;
+    std::vector<uint8_t> p{'A','d','a',uint8_t(count>>8),uint8_t(count),uint8_t((count>>8)^count^0x55)};
+    p.insert(p.end(),rgb.begin(),rgb.end()); return p;
+}
+double serialMaxFps(int count,int baud) { return double(baud)/(10.0*(3.0*count+6)); }
+}

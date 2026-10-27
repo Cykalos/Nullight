@@ -1,0 +1,79 @@
+#pragma once
+#include <array>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace nl {
+struct Color { float r{}, g{}, b{}; };
+struct Zone { float left{}, top{}, right{}, bottom{}; };
+struct LedPoint { float x{},y{}; };
+struct Config {
+    int monitor = 0;
+    int top = 60, right = 34, bottom = 60, left = 34;
+    int offset = 0;
+    bool reverse = false;
+    float depth = .08f;
+    float verticalDepth = .08f;
+    float cropX = 0, cropY = 0;
+    int fps = 60;
+    int captureFps = 30;
+    int samples = 256;
+    int averaging = 0; // 0: linear-light mean; 1: mean in displayed sRGB, returned as linear RGB.
+    float smoothMs = 45;
+    float brightness = .65f;
+    float gamma = 1;
+    Color channelGamma{1,1,1};
+    float saturation = 1;
+    float whiteCompensation = 0; // 0: legacy output; 1: secondary half-drive, white third-drive.
+    float contrastStrength = 0; // 0 disables; 1 bounds linear-light gain to +/-30%.
+    Color gain{1,1,1};
+    float black = .003f;
+    float hdrWhite = 203;
+    int protocol = 0; // 0: preview only, 1: DDP, 2: Adalight
+    std::wstring host = L"192.168.1.50";
+    std::wstring serial = L"COM3";
+    int baud = 1000000;
+    std::string order = "RGB";
+    std::vector<Zone> customZones;
+    std::vector<LedPoint> ledPositions; // Physical cable order; absent means automatic frame.
+    int count() const { return top + right + bottom + left; }
+    void validate() const;
+};
+std::vector<Zone> makeZones(const Config& c);
+size_t zoneIndex(size_t physicalLed,const Config& c);
+size_t physicalIndex(size_t canonicalZone,const Config& c);
+int startOffset(const Config& c,int edge,float position);
+std::vector<Zone> physicalZones(const Config& c);
+void resizeCaptureDepth(Config& c,float horizontal,float vertical);
+std::vector<Zone> readZones(const std::wstring& file);
+void writeZones(const std::wstring& file,std::span<const Zone> zones);
+// Calibration reference is expressed in displayed sRGB, not device PWM.
+Color referenceColor(float x,float y,int style);
+std::vector<uint8_t> layoutTestFrame(const Config& config,int selected,bool identify,int style);
+void setPhysicalZone(Config& config,int physicalLed,Zone zone);
+std::vector<LedPoint> physicalPositions(const Config& config);
+std::array<std::vector<size_t>,4> screenWalk(const Config& config);
+void placePhysicalLed(Config& config,int physicalLed,LedPoint point);
+std::vector<LedPoint> readPositions(const std::wstring& file);
+void writePositions(const std::wstring& file,std::span<const LedPoint> positions);
+struct ColorComparison { std::vector<uint8_t> source,corrected; };
+ColorComparison compareColors(std::span<const Color> source,std::span<const Color> processed,const Config& config);
+float srgbToLinear(float v);
+float linearToSrgb(float v);
+// Indicative preview only: assumes LED emitted light is proportional to PWM.
+Color estimateLedSrgb(Color pwm);
+float smoothingAlpha(float dtMs, float tauMs);
+void smooth(std::span<Color> state, std::span<const Color> target, float alpha);
+class NaturalContrast {
+    float logReference_ = 0;
+    bool initialized_ = false;
+public:
+    void apply(std::span<Color> colors,const Config& config,float dtMs);
+};
+std::vector<uint8_t> encode(std::span<const Color> linear, const Config& c);
+std::vector<std::vector<uint8_t>> ddpPackets(std::span<const uint8_t> rgb, uint8_t sequence);
+std::vector<uint8_t> adalightPacket(std::span<const uint8_t> rgb);
+double serialMaxFps(int count, int baud);
+}

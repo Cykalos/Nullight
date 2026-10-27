@@ -1,0 +1,520 @@
+#include "capture.h"
+#include "output.h"
+#include "editors.h"
+#include "ui.h"
+#include <windows.h>
+#include <commctrl.h>
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <mutex>
+#include <sstream>
+#include <thread>
+
+using namespace std::chrono;
+namespace {
+std::wstring wide(const std::string& s) {
+    int n=MultiByteToWideChar(CP_UTF8,0,s.c_str(),int(s.size()),nullptr,0);
+    std::wstring w(n,0); MultiByteToWideChar(CP_UTF8,0,s.c_str(),int(s.size()),w.data(),n);return w;
+}
+std::filesystem::path directory() { wchar_t path[32768]{};GetModuleFileNameW(nullptr,path,32768);return std::filesystem::path(path).parent_path(); }
+struct Snapshot {
+    std::wstring capture=L"Capture arretee",output=L"Sortie arretee";
+    uint64_t frames=0,sends=0,reconnects=0;
+    double captureMs=0;
+    std::vector<nl::Color> colors;
+    std::vector<nl::Color> capturedColors;
+    std::vector<nl::Color> capturedTarget;
+};
+class Engine {
+    std::jthread captureThread_,outputThread_;
+    std::mutex mutex_;
+    Snapshot state_;
+    std::vector<nl::Color> target_;
+    bool hasTarget_=false;
+    std::atomic<bool> outputReady_{false};
+    std::atomic<bool> blackoutRequested_{true};
+public:
+    ~Engine(){stop();}
+    bool running()const{return captureThread_.joinable();}
+    void stop(bool extinguish=true) {
+        blackoutRequested_=extinguish;
+        captureThread_.request_stop();outputThread_.request_stop();
+        if(captureThread_.joinable()) captureThread_.join();
+        if(outputThread_.joinable()) outputThread_.join();
+    }
+    std::pair<uint64_t,uint64_t> revisions(){std::lock_guard lock(mutex_);return {state_.frames,state_.sends};}
+    Snapshot snapshot(){std::lock_guard lock(mutex_);return state_;}
+    void start(nl::Config c,int mode) {
+        stop(false);c.validate();
+        // Open before starting any capture. A wrong or busy port must cost no GPU/CPU loop.
+        auto initialOutput=std::make_unique<nl::Output>(c);
+        outputReady_=true;
+        const double cadence=std::min(double(c.captureFps),c.protocol==2?std::min(double(c.fps),nl::serialMaxFps(c.count(),c.baud)*.8):double(c.fps));
+        { std::lock_guard lock(mutex_);state_={};target_.assign(c.count(),{});hasTarget_=false; }
+        captureThread_=std::jthread([this,c,mode,cadence](std::stop_token stop){
+            SetThreadDescription(GetCurrentThread(),L"Nullight capture");
+            SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);
+            std::unique_ptr<nl::Capture> capture;
+            std::vector<nl::Color> colors(c.count());
+            std::vector<nl::Color> rawColors(c.count());
+            auto retry=steady_clock::now(),next=retry;
+            nl::NaturalContrast contrast;auto lastColorTime=retry;
+            while(!stop.stop_requested()) {
+                if(!outputReady_) {
+                    {std::lock_guard lock(mutex_);state_.capture=L"Capture en pause : controleur deconnecte";}
+                    std::this_thread::sleep_for(milliseconds(100));
+                    next=steady_clock::now();
+                    continue;
+                }
+                const auto begin=steady_clock::now();
+                if(mode) {
+                    std::fill(colors.begin(),colors.end(),nl::Color{});
+                    if(mode<5) for(auto& v:colors) v=mode==1?nl::Color{.25f,0,0}:mode==2?nl::Color{0,.25f,0}:mode==3?nl::Color{0,0,.25f}:nl::Color{.25f,.25f,.25f};
+                    else if(mode==5) colors[size_t(duration_cast<milliseconds>(begin.time_since_epoch()).count()/400)%colors.size()]={.25f,.25f,.25f};
+                    else {
+                        colors[0]=mode==6?nl::Color{.25f,.25f,.25f}:nl::Color{.25f,0,0};
+                        if(mode==7&&colors.size()>1)colors[1]={0,.25f,0};
+                    }
+                    std::lock_guard lock(mutex_);target_=colors;state_.capturedColors=colors;state_.capturedTarget=colors;hasTarget_=true;state_.frames++;
+                    state_.capture=L"Mire LED (capture de l'ecran suspendue)";
+                } else try {
+                    if(!capture&&begin>=retry) capture=std::make_unique<nl::Capture>(c);
+                    if(capture) {
+                        const bool fresh=capture->tick(colors);
+                        if(fresh){rawColors=colors;contrast.apply(colors,c,float(duration<double,std::milli>(begin-lastColorTime).count()));lastColorTime=begin;}
+                        std::lock_guard lock(mutex_);
+                        if(fresh){target_=colors;state_.capturedColors=rawColors;state_.capturedTarget=colors;hasTarget_=true;state_.frames++;}
+                        state_.capture=c.contrastStrength>0?L"DXGI + calcul GPU | Contraste naturel : "+std::to_wstring(int(std::lround(c.contrastStrength*100)))+L" %":L"DXGI + calcul GPU | derniere couleur conservee si image fixe";
+                        if(c.averaging==1)state_.capture+=L" | Moyenne visuelle";
+                        state_.captureMs=duration<double,std::milli>(steady_clock::now()-begin).count();
+                    }
+                } catch(const std::exception& e) {
+                    capture.reset();retry=begin+seconds(5);
+                    std::lock_guard lock(mutex_);state_.capture=wide(e.what());state_.reconnects++;
+                }
+                next+=duration_cast<steady_clock::duration>(duration<double>(1.0/cadence));
+                if(next<steady_clock::now()) next=steady_clock::now();
+                std::this_thread::sleep_until(next);
+            }
+        });
+        outputThread_=std::jthread([this,c,mode,initial=std::move(initialOutput)](std::stop_token stop) mutable {
+            SetThreadDescription(GetCurrentThread(),L"Nullight output");(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);
+            std::unique_ptr<nl::Output> output=std::move(initial);
+            std::vector<nl::Color> target(c.count()),smoothed(c.count());
+            auto previous=steady_clock::now(),next=previous,retry=previous,ready=previous;
+            if(c.protocol==2)ready+=milliseconds(1500);
+            bool initialized=false;
+            const double fps=c.protocol==2?std::min(double(c.fps),nl::serialMaxFps(c.count(),c.baud)*.8):c.fps;
+            auto encodingConfig=c;
+            // Physical wiring diagnostics must not be moved by screen-zone mapping.
+            if(mode>=6){encodingConfig.offset=0;encodingConfig.reverse=false;}
+            if(mode!=0){encodingConfig.contrastStrength=0;encodingConfig.whiteCompensation=0;} // Calibration patterns remain unmodified.
+            while(!stop.stop_requested()) {
+                auto now=steady_clock::now();bool valid;
+                // Reconnect without doing color conversion or capture work while disconnected.
+                if(!output) {
+                    if(now>=retry) try {
+                        output=std::make_unique<nl::Output>(c);outputReady_=true;
+                        ready=now+(c.protocol==2?milliseconds(1500):milliseconds(0));
+                    } catch(const std::exception& e) {
+                        retry=now+seconds(5);
+                        std::lock_guard lock(mutex_);state_.output=wide(e.what())+L" | nouvel essai dans 5 s";state_.reconnects++;
+                    }
+                    if(!output){std::this_thread::sleep_for(milliseconds(100));next=steady_clock::now();previous=next;continue;}
+                }
+                { std::lock_guard lock(mutex_);target=target_;valid=hasTarget_; }
+                if(valid) {
+                    if(!initialized){smoothed=target;initialized=true;}
+                    nl::smooth(smoothed,target,nl::smoothingAlpha(float(duration<double,std::milli>(now-previous).count()),c.smoothMs));
+                    try {
+                        if(output&&now>=ready) {
+                            const auto bytes=nl::encode(smoothed,encodingConfig);output->send(bytes);
+                            std::lock_guard lock(mutex_);state_.sends++;
+                            state_.output=c.protocol==0?L"Simulation : aucun controleur commande":c.protocol==1?L"DDP : paquets envoyes (reception non confirmee)":L"Adalight : trames USB ecrites (reception non confirmee)";
+                        } else if(output) {std::lock_guard lock(mutex_);state_.output=L"Initialisation USB : attente du controleur...";}
+                    } catch(const std::exception& e) {
+                        output.reset();outputReady_=false;retry=now+seconds(5);
+                        std::lock_guard lock(mutex_);state_.output=wide(e.what());state_.reconnects++;
+                    }
+                    { std::lock_guard lock(mutex_);state_.colors=smoothed; }
+                }
+                previous=now;
+                next+=duration_cast<steady_clock::duration>(duration<double>(1.0/fps));
+                if(next<steady_clock::now()) next=steady_clock::now();
+                std::this_thread::sleep_until(next);
+            }
+            if(blackoutRequested_) {
+                try {
+                    if(!output&&c.protocol!=0)throw std::runtime_error("Extinction impossible : controleur deconnecte.");
+                    if(output)output->blackout(c.count());
+                    std::lock_guard lock(mutex_);
+                    state_.colors.assign(c.count(),{});
+                    state_.capturedTarget.assign(c.count(),{});
+                    state_.capture=L"Capture arretee";
+                    state_.output=c.protocol==0?L"Simulation arretee":L"Trame noire envoyee. Extinction physique a verifier.";
+                }catch(const std::exception& e){std::lock_guard lock(mutex_);state_.output=wide(e.what());}
+            }
+        });
+    }
+};
+Engine engine;
+HFONT font=nullptr,titleFont=nullptr;
+int page=0,buildingPage=-1;
+std::vector<HWND> pageControls[5];
+HWND navigation[5]{},pageTitle=nullptr,pageSubtitle=nullptr,helpText=nullptr,helpTitle=nullptr;
+HWND statLeds=nullptr,statCapture=nullptr,statState=nullptr,setupSummary=nullptr;
+HWND previewDetail=nullptr;
+HWND previewTransitions=nullptr,previewAfterLabel=nullptr;
+HDC backdropDC=nullptr;
+HBITMAP backdrop=nullptr;int backdropPage=-1,backdropWidth=0,backdropHeight=0;
+HWND mainWindow=nullptr,statusWindow=nullptr,monitorControl=nullptr,protocolControl=nullptr,orderControl=nullptr,modeControl=nullptr;
+nl::Config activeConfig;
+nl::Config extraSettings;
+bool hasConfig=false;
+HWND patternWindow=nullptr;
+std::vector<nl::Screen> screenList;
+struct Field { const wchar_t* key; const wchar_t* label; const wchar_t* initial; HWND control=nullptr; };
+std::vector<Field> fields{
+    {L"top",L"LED en haut",L"60"},{L"right",L"LED a droite",L"34"},
+    {L"bottom",L"LED en bas",L"60"},{L"left",L"LED a gauche",L"34"},
+    {L"offset",L"Decalage premiere LED",L"0"},{L"reverse",L"Sens inverse (0 / 1)",L"0"},
+    {L"depth",L"Profondeur des bords (%)",L"8"},{L"fps",L"Cadence LED (1 a 144)",L"60"},
+    {L"samples",L"Precision (64 / 256 / 1024)",L"256"},{L"smooth",L"Lissage (millisecondes)",L"45"},
+    {L"brightness",L"Luminosite (%)",L"65"},{L"gamma",L"Gamma de sortie",L"1"},
+    {L"red",L"Gain rouge (0 a 3)",L"1"},{L"green",L"Gain vert (0 a 3)",L"1"},
+    {L"blue",L"Gain bleu (0 a 3)",L"1"},{L"black",L"Seuil noir lineaire (%)",L"0.3"},
+    {L"cropX",L"Marge gauche/droite (%)",L"0"},{L"cropY",L"Marge haut/bas (%)",L"0"},
+    {L"host",L"Adresse IPv4 WLED / DDP",L"192.168.1.50"},{L"serial",L"Port USB (ex. COM3)",L"COM3"},
+    {L"baud",L"Debit USB du firmware",L"115200"},{L"hdrWhite",L"Blanc HDR (nits, experimental)",L"203"}
+};
+std::wstring textOf(HWND h) {int n=GetWindowTextLengthW(h);std::wstring s(n+1,0);GetWindowTextW(h,s.data(),n+1);s.resize(n);return s;}
+int activeMode=0;
+bool sidebarOpen=false;
+std::vector<std::pair<HWND,RECT>> contentControls;
+int contentX(int x){return sidebarOpen?x:96+MulDiv(x-232,1056,920);}
+RECT contentRect(RECT r){r.left=contentX(r.left);r.right=contentX(r.right);return r;}
+HWND control(const wchar_t* kind,const wchar_t* text,DWORD style,int x,int y,int w,int h,int id=0) {
+    if(_wcsicmp(kind,WC_COMBOBOXW)==0)h=nl::ui::choiceHeight;
+    RECT logical{x,y,x+w,y+h};bool content=x>=232;if(content){auto mapped=contentRect(logical);x=mapped.left;w=mapped.right-mapped.left;}
+    auto hwnd=_wcsicmp(kind,WC_COMBOBOXW)==0?nl::ui::createCombo(mainWindow,text,style,x,y,w,h,id):CreateWindowExW(0,kind,text,WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS|style,x,y,w,h,mainWindow,reinterpret_cast<HMENU>(INT_PTR(id)),GetModuleHandleW(nullptr),nullptr);
+    if(content)contentControls.push_back({hwnd,logical});
+    SendMessageW(hwnd,WM_SETFONT,reinterpret_cast<WPARAM>(font),TRUE);nl::ui::style(hwnd);
+    if(buildingPage>=0)pageControls[buildingPage].push_back(hwnd);
+    return hwnd;
+}
+std::filesystem::path iniPath(){return directory()/L"Nullight.ini";}
+std::wstring setting(const wchar_t* key,const wchar_t* fallback) {
+    wchar_t value[256];GetPrivateProfileStringW(L"Nullight",key,fallback,value,256,iniPath().c_str());return value;
+}
+int selection(HWND h){return int(SendMessageW(h,CB_GETCURSEL,0,0));}
+LRESULT CALLBACK patternProc(HWND window,UINT message,WPARAM wp,LPARAM lp) {
+    if(message==WM_KEYDOWN&&wp==VK_ESCAPE){DestroyWindow(window);return 0;}
+    if(message==WM_LBUTTONDOWN){DestroyWindow(window);return 0;}
+    if(message==WM_DESTROY){patternWindow=nullptr;return 0;}
+    if(message==WM_PAINT){
+        PAINTSTRUCT ps{};auto dc=BeginPaint(window,&ps);RECT full{};GetClientRect(window,&full);
+        int w=full.right,h=full.bottom;
+        RECT blocks[]{{0,0,w/2,h/2},{w/2,0,w,h/2},{0,h/2,w/2,h},{w/2,h/2,w,h}};
+        COLORREF colors[]{RGB(255,0,0),RGB(0,255,0),RGB(0,0,255),RGB(255,255,0)};
+        for(int i=0;i<4;++i){auto brush=CreateSolidBrush(colors[i]);FillRect(dc,&blocks[i],brush);DeleteObject(brush);}
+        RECT label{w/2-230,h/2-25,w/2+230,h/2+25};FillRect(dc,&label,GetSysColorBrush(COLOR_WINDOW));
+        SetBkMode(dc,TRANSPARENT);DrawTextW(dc,L"Mire capture : Echap ou clic pour fermer",-1,&label,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+        EndPaint(window,&ps);return 0;
+    }
+    return DefWindowProcW(window,message,wp,lp);
+}
+void showPattern() {
+    if(!engine.running()||!hasConfig||selection(modeControl)!=0)throw std::runtime_error("Demarrez d'abord le mode Capture ecran, puis ouvrez la mire ecran.");
+    const auto list=nl::screens();if(size_t(activeConfig.monitor)>=list.size())throw std::runtime_error("Ecran indisponible.");
+    const auto r=list[activeConfig.monitor].desc.DesktopCoordinates;
+    if(patternWindow){SetForegroundWindow(patternWindow);return;}
+    patternWindow=CreateWindowExW(WS_EX_TOPMOST,L"NullightPattern",L"Mire ecran Nullight",WS_POPUP|WS_VISIBLE,r.left,r.top,r.right-r.left,r.bottom-r.top,mainWindow,nullptr,GetModuleHandleW(nullptr),nullptr);
+    if(!patternWindow)throw std::runtime_error("Impossible d'ouvrir la mire ecran.");
+    SetForegroundWindow(patternWindow);SetFocus(patternWindow);
+}
+void paintColorStrip(HDC dc) {
+    
+    if(!hasConfig)return;
+    const int left=contentX(405),right=contentX(812),width=right-left;
+    const auto walk=nl::screenWalk(activeConfig);const int counts[]{int(walk[0].size()),int(walk[1].size()),int(walk[2].size()),int(walk[3].size())};std::vector<size_t> ordered;for(const auto& group:walk)ordered.insert(ordered.end(),group.begin(),group.end());
+    const wchar_t* names[]{L"Haut →",L"Droite ↓",L"Bas ←",L"Gauche ↑"};
+    int start=0;auto captionFont=CreateFontW(-12,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");auto oldFont=SelectObject(dc,captionFont);SetTextColor(dc,nl::ui::muted);SetBkMode(dc,TRANSPARENT);
+    for(int side=0;side<4;++side){RECT label{left+width*start/activeConfig.count(),295,left+width*(start+counts[side])/activeConfig.count(),316};if(counts[side])DrawTextW(dc,names[side],-1,&label,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS);start+=counts[side];}
+    SelectObject(dc,oldFont);DeleteObject(captionFont);
+    if(!engine.running()){
+        SetBkMode(dc,TRANSPARENT);SetTextColor(dc,nl::ui::muted);auto previous=SelectObject(dc,font);
+        RECT top{left,318,right,342},bottom{left,371,right,395};DrawTextW(dc,L"Capture à l'arrêt",-1,&top,DT_CENTER|DT_SINGLELINE);DrawTextW(dc,L"Démarre pour comparer les couleurs",-1,&bottom,DT_CENTER|DT_SINGLELINE);SelectObject(dc,previous);return;
+    }
+    auto state=engine.snapshot();if(state.colors.empty()||state.colors.size()!=size_t(activeConfig.count()))return;
+    const bool transitions=SendMessageW(previewTransitions,BM_GETCHECK,0,0)==BST_CHECKED;
+    if(state.capturedTarget.size()!=state.capturedColors.size())return;
+    auto previewConfig=activeConfig;if(activeMode!=0){previewConfig.contrastStrength=0;previewConfig.whiteCompensation=0;}
+    auto comparison=nl::compareColors(state.capturedColors,transitions?state.colors:state.capturedTarget,previewConfig);
+    auto draw=[&](std::span<const uint8_t> rgb,int y,bool estimated){
+        const size_t count=rgb.size()/3;std::vector<uint32_t> pixels(count);
+        for(size_t i=0;i<count;++i){
+            size_t zone=nl::zoneIndex(ordered[i],activeConfig);
+            nl::Color color{rgb[zone*3]/255.f,rgb[zone*3+1]/255.f,rgb[zone*3+2]/255.f};
+            if(estimated)color=nl::estimateLedSrgb(color);
+            pixels[i]=(uint32_t(std::lround(color.r*255))<<16)|(uint32_t(std::lround(color.g*255))<<8)|uint32_t(std::lround(color.b*255));
+        }
+        BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=LONG(count);info.bmiHeader.biHeight=-1;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
+        SetStretchBltMode(dc,COLORONCOLOR);
+        StretchDIBits(dc,left,y,width,24,0,0,int(count),1,pixels.data(),&info,DIB_RGB_COLORS,SRCCOPY);
+        int offset=0;auto divider=CreateSolidBrush(nl::ui::background);
+        for(int side=0;side<3;++side){offset+=counts[side];RECT line{left+width*offset/int(count),y,left+2+width*offset/int(count),y+24};FillRect(dc,&line,divider);}DeleteObject(divider);
+    };
+    draw(comparison.corrected,371,true);draw(comparison.source,318,false);
+}
+void saveSettings() {
+    const auto path=iniPath();
+    if(std::filesystem::exists(path))std::filesystem::copy_file(path,path.wstring()+L".bak",std::filesystem::copy_options::overwrite_existing);
+    if(!extraSettings.customZones.empty()){
+        const auto zones=directory()/L"Nullight.zones";
+        if(std::filesystem::exists(zones))std::filesystem::copy_file(zones,zones.wstring()+L".bak",std::filesystem::copy_options::overwrite_existing);
+        nl::writeZones(zones.wstring(),extraSettings.customZones);
+    }
+    if(!extraSettings.ledPositions.empty()){
+        auto positions=directory()/L"Nullight.positions";if(std::filesystem::exists(positions))std::filesystem::copy_file(positions,positions.wstring()+L".bak",std::filesystem::copy_options::overwrite_existing);
+        nl::writePositions(positions.wstring(),extraSettings.ledPositions);
+    }
+    WritePrivateProfileStringW(L"Nullight",L"freePositions",extraSettings.ledPositions.empty()?L"0":L"1",path.c_str());
+    for(const auto& f:fields) if(!WritePrivateProfileStringW(L"Nullight",f.key,textOf(f.control).c_str(),path.c_str())) throw std::runtime_error("Impossible d'enregistrer Nullight.ini a cote du logiciel.");
+    for(auto [key,hwnd]:std::vector<std::pair<const wchar_t*,HWND>>{{L"monitor",monitorControl},{L"protocol",protocolControl},{L"order",orderControl}})
+        WritePrivateProfileStringW(L"Nullight",key,std::to_wstring(selection(hwnd)).c_str(),path.c_str());
+    for(auto [key,value]:std::vector<std::pair<const wchar_t*,float>>{{L"whiteCompensation",extraSettings.whiteCompensation},{L"contrastStrength",extraSettings.contrastStrength},{L"verticalDepth",extraSettings.verticalDepth},{L"saturation",extraSettings.saturation},{L"gammaR",extraSettings.channelGamma.r},{L"gammaG",extraSettings.channelGamma.g},{L"gammaB",extraSettings.channelGamma.b},{L"customZones",extraSettings.customZones.empty()?0.f:1.f}})
+        if(!WritePrivateProfileStringW(L"Nullight",key,std::to_wstring(value).c_str(),path.c_str()))throw std::runtime_error("Echec de sauvegarde des parametres avances.");
+    WritePrivateProfileStringW(L"Nullight",L"captureFps",std::to_wstring(extraSettings.captureFps).c_str(),path.c_str());
+    WritePrivateProfileStringW(L"Nullight",L"averaging",std::to_wstring(extraSettings.averaging).c_str(),path.c_str());
+}
+nl::Config readConfig() {
+    nl::Config c=extraSettings;
+    auto get=[](size_t i){return textOf(fields.at(i).control);};
+    auto number=[&](size_t i){auto s=get(i);std::replace(s.begin(),s.end(),L',',L'.');size_t end=0;float v=std::stof(s,&end);if(end!=s.size()||!std::isfinite(v))throw std::runtime_error("Nombre invalide dans les reglages.");return v;};
+    auto integer=[&](size_t i){float v=number(i);if(v!=std::floor(v)||v<0||v>4000000)throw std::runtime_error("Ce reglage attend un nombre entier positif ou nul.");return int(v);};
+    c.monitor=selection(monitorControl);c.protocol=selection(protocolControl);
+    c.top=integer(0);c.right=integer(1);c.bottom=integer(2);c.left=integer(3);c.offset=integer(4);
+    const auto reverse=integer(5);if(reverse>1)throw std::runtime_error("Sens inverse : 0 ou 1.");c.reverse=reverse==1;
+    c.depth=number(6)/100;c.fps=integer(7);c.samples=integer(8);c.smoothMs=number(9);
+    c.brightness=number(10)/100;c.gamma=number(11);c.gain={number(12),number(13),number(14)};c.black=number(15)/100;
+    c.cropX=number(16)/100;c.cropY=number(17)/100;c.host=get(18);c.serial=get(19);c.baud=integer(20);c.hdrWhite=number(21);
+    const char* orders[]{"RGB","GRB","BGR","RBG","GBR","BRG"};
+    const int order=selection(orderControl);if(order<0||order>5)throw std::runtime_error("Choisissez l'ordre RGB.");c.order=orders[order];
+    c.validate();return c;
+}
+void updateEditedConfig(const nl::Config& c){
+    const float values[]{float(c.top),float(c.right),float(c.bottom),float(c.left),float(c.offset),c.reverse?1.f:0.f,c.depth*100};
+    for(int i=0;i<7;++i)SetWindowTextW(fields[i].control,std::to_wstring(values[i]).c_str());
+    SetWindowTextW(fields[7].control,std::to_wstring(c.fps).c_str());
+    SetWindowTextW(fields[8].control,std::to_wstring(c.samples).c_str());
+    SetWindowTextW(fields[9].control,std::to_wstring(c.smoothMs).c_str());
+    extraSettings=c;activeConfig=c;hasConfig=true;saveSettings();
+    for(int i:{0,1,2,3,4,5,6,16,17})EnableWindow(fields[i].control,c.customZones.empty());
+    SetWindowTextW(statusWindow,L"Reglages enregistres. Cliquez sur Appliquer et demarrer pour les tester.");
+    InvalidateRect(mainWindow,nullptr,FALSE);
+}
+void refreshScreens() {
+    screenList=nl::screens();SendMessageW(monitorControl,CB_RESETCONTENT,0,0);
+    for(const auto& s:screenList) {
+        auto r=s.desc.DesktopCoordinates;
+        std::wstring name=std::wstring(s.desc.DeviceName)+L" | "+std::to_wstring(r.right-r.left)+L" x "+std::to_wstring(r.bottom-r.top);
+        SendMessageW(monitorControl,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name.c_str()));
+    }
+    int index=0;try{index=std::stoi(setting(L"monitor",L"0"));}catch(...){}
+    SendMessageW(monitorControl,CB_SETCURSEL,index>=0&&size_t(index)<screenList.size()?index:0,0);
+}
+void exportReport() {
+    const auto s=engine.snapshot();const auto file=directory()/L"diagnostic-Nullight.txt";
+    std::ofstream out(file);
+    if(!out)throw std::runtime_error("Impossible de creer le rapport a cote du logiciel.");
+    out<<"Nullight 0.6.3 - diagnostic\nCapture: "<<s.frames<<" images nouvelles\nSortie: "<<s.sends<<" trames soumises\nErreurs/reconnexions: "<<s.reconnects<<"\nDernier appel capture CPU (ms): "<<s.captureMs<<"\n";
+    if(hasConfig)out<<"LED: "<<activeConfig.count()<<"\nCadence demandee: "<<activeConfig.fps<<"\nEchantillons par LED: "<<activeConfig.samples<<"\nProtocole: "<<activeConfig.protocol<<"\nDebit USB: "<<activeConfig.baud<<"\nLimite theorique USB: "<<nl::serialMaxFps(activeConfig.count(),activeConfig.baud)<<" fps\n";
+    if(hasConfig)out<<"LED haut/droite/bas/gauche: "<<activeConfig.top<<"/"<<activeConfig.right<<"/"<<activeConfig.bottom<<"/"<<activeConfig.left
+        <<"\nCapture demandee: "<<activeConfig.captureFps<<"\nDecalage: "<<activeConfig.offset<<"\nSens inverse: "<<activeConfig.reverse<<"\nZones personnalisees: "<<activeConfig.customZones.size()
+        <<"\nOrdre RGB: "<<activeConfig.order<<"\nSaturation: "<<activeConfig.saturation<<"\nGamma RGB: "<<activeConfig.channelGamma.r<<"/"<<activeConfig.channelGamma.g<<"/"<<activeConfig.channelGamma.b<<"\n";
+    if(hasConfig)out<<"Compensation du blanc (%): "<<activeConfig.whiteCompensation*100<<"\n";
+    if(hasConfig)out<<"Contraste naturel (%): "<<activeConfig.contrastStrength*100<<"\n";
+    if(hasConfig)out<<"Calcul des couleurs: "<<(activeConfig.averaging==1?"moyenne visuelle":"moyenne lumineuse")<<"\nGamma global: "<<activeConfig.gamma<<"\n";
+    auto writeWide=[&](const std::wstring& w){int n=WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),nullptr,0,nullptr,nullptr);std::string v(n,0);WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),v.data(),n,nullptr,nullptr);out<<v<<'\n';};
+    writeWide(s.capture);writeWide(s.output);
+    out<<"Ne mesure pas les FPS du jeu ni la reception physique des LED.\n";out.close();
+    MessageBoxW(mainWindow,(L"Rapport enregistre :\n"+file.wstring()).c_str(),L"Diagnostic",MB_OK);
+}
+#include "dashboard.inc"
+// Hidden regression path: exercise the real page layout without showing a window,
+// starting capture, injecting input or opening the physical LED output.
+int verifyUILayout(HWND window){
+    std::ofstream log(directory()/L"ui-layout-test.txt");
+    auto screen=GetDC(nullptr);auto dc=CreateCompatibleDC(screen);BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=1180;info.bmiHeader.biHeight=-790;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
+    void* pixels=nullptr;auto bitmap=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&pixels,nullptr,0);auto previous=SelectObject(dc,bitmap);int errors=0;
+    for(int pass=0;pass<4;++pass)for(int p=0;p<5;++p){
+        showPage(p);layoutSidebar((pass%2)!=0);std::vector<std::pair<HWND,RECT>> visible;
+        for(auto [child,logical]:contentControls){
+            if(!(GetWindowLongPtrW(child,GWL_STYLE)&WS_VISIBLE))continue;
+            RECT r{};GetWindowRect(child,&r);MapWindowPoints(nullptr,window,reinterpret_cast<POINT*>(&r),2);wchar_t cls[64]{};GetClassNameW(child,cls,64);
+            if(_wcsicmp(cls,L"NullightChoice")==0&&(r.bottom-r.top!=nl::ui::choiceHeight||SendMessageW(child,CB_GETDROPPEDSTATE,0,0))){log<<"Invalid closed choice height/state, page "<<p<<"\n";++errors;}
+            if(r.left<0||r.top<0||r.right>1180||r.bottom>790){log<<"Control outside client, page "<<p<<"\n";++errors;}
+            for(auto [other,rect]:visible){RECT intersection{};if(IntersectRect(&intersection,&rect,&r)){log<<"Overlapping controls, page "<<p<<": "<<GetDlgCtrlID(child)<<" / "<<GetDlgCtrlID(other)<<"\n";++errors;}}
+            visible.push_back({child,r});
+        }
+        paintDashboard(dc,1180,790);nl::ui::publishSurface(window,dc,1180,790);if(p==0)paintColorStrip(dc);
+        for(auto child=GetWindow(window,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT))if(GetWindowLongPtrW(child,GWL_STYLE)&WS_VISIBLE){RECT r{};GetWindowRect(child,&r);MapWindowPoints(nullptr,window,reinterpret_cast<POINT*>(&r),2);int saved=SaveDC(dc);SetViewportOrgEx(dc,r.left,r.top,nullptr);SendMessageW(child,WM_PRINT,reinterpret_cast<WPARAM>(dc),PRF_CLIENT|PRF_CHILDREN);RestoreDC(dc,saved);}
+        if(pass<2&&(p==0||p==1||p==3)){GdiFlush();BITMAPFILEHEADER file{};file.bfType=0x4d42;file.bfOffBits=sizeof(file)+sizeof(BITMAPINFOHEADER);file.bfSize=file.bfOffBits+1180*790*4;std::ofstream image(directory()/(L"ui-page-"+std::to_wstring(p)+(pass?L"-expanded.bmp":L"-collapsed.bmp")),std::ios::binary);image.write(reinterpret_cast<char*>(&file),sizeof(file));image.write(reinterpret_cast<char*>(&info.bmiHeader),sizeof(info.bmiHeader));image.write(static_cast<char*>(pixels),1180*790*4);}
+    }
+    log<<"Layout errors: "<<errors<<". 20 page/sidebar combinations; offscreen rendering only.\n";
+    SelectObject(dc,previous);DeleteObject(bitmap);DeleteDC(dc);ReleaseDC(nullptr,screen);return errors?1:0;
+}
+bool visualTimersRunning=false;
+void syncVisualTimers(HWND window,bool active){
+    if(active==visualTimersRunning)return;visualTimersRunning=active;
+    if(active){SetTimer(window,1,500,nullptr);SetTimer(window,2,100,nullptr);SetTimer(window,3,125,nullptr);InvalidateRect(window,nullptr,FALSE);nl::ui::repaintChildren(window);}
+    else for(UINT_PTR id:{1,2,3})KillTimer(window,id);
+}
+void renderMainFrame(HWND window,HDC buffer){
+    RECT r{};GetClientRect(window,&r);if(!backdropDC)backdropDC=CreateCompatibleDC(buffer);
+    if(!backdrop||backdropPage!=page||backdropWidth!=r.right||backdropHeight!=r.bottom){
+        if(backdrop)DeleteObject(backdrop);backdrop=CreateCompatibleBitmap(buffer,r.right,r.bottom);
+        auto previous=SelectObject(backdropDC,backdrop);paintDashboard(backdropDC,r.right,r.bottom);SelectObject(backdropDC,previous);
+        backdropPage=page;backdropWidth=r.right;backdropHeight=r.bottom;
+    }
+    auto previous=SelectObject(backdropDC,backdrop);BitBlt(buffer,0,0,r.right,r.bottom,backdropDC,0,0,SRCCOPY);SelectObject(backdropDC,previous);
+    nl::ui::publishSurface(window,buffer,r.right,r.bottom);if(page==0)paintColorStrip(buffer);
+}
+LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
+    try {
+        switch(message) {
+        case WM_CREATE: {
+            mainWindow=hwnd;
+            createInterface();
+            refreshScreens();
+            try {
+                extraSettings.verticalDepth=std::stof(setting(L"verticalDepth",L"0.08"));
+                extraSettings.captureFps=std::stoi(setting(L"captureFps",L"30"));
+                extraSettings.averaging=std::stoi(setting(L"averaging",L"0"));
+                extraSettings.saturation=std::stof(setting(L"saturation",L"1"));
+                extraSettings.whiteCompensation=std::stof(setting(L"whiteCompensation",L"0"));
+                extraSettings.contrastStrength=std::stof(setting(L"contrastStrength",L"0"));
+                extraSettings.channelGamma={std::stof(setting(L"gammaR",L"1")),std::stof(setting(L"gammaG",L"1")),std::stof(setting(L"gammaB",L"1"))};
+                if(std::stof(setting(L"customZones",L"0"))!=0)extraSettings.customZones=nl::readZones((directory()/L"Nullight.zones").wstring());
+                if(std::stoi(setting(L"freePositions",L"0"))!=0)extraSettings.ledPositions=nl::readPositions((directory()/L"Nullight.positions").wstring());
+                activeConfig=readConfig();hasConfig=true;
+            } catch(const std::exception& e) {
+                extraSettings={};
+                SetWindowTextW(statusWindow,(L"Parametres avances invalides : valeurs neutres chargees en memoire. Fichiers preserves.\n"+wide(e.what())).c_str());
+            }
+            for(int i:{0,1,2,3,4,5,6,16,17})EnableWindow(fields[i].control,extraSettings.customZones.empty());
+            showPage(0);syncVisualTimers(hwnd,nl::ui::foregroundVisible(hwnd));return 0;
+        }
+        case WM_ACTIVATE:syncVisualTimers(hwnd,LOWORD(wp)!=WA_INACTIVE&&!IsIconic(hwnd));break;
+        case WM_SIZE:case WM_SHOWWINDOW:syncVisualTimers(hwnd,nl::ui::foregroundVisible(hwnd));break;
+        case WM_COMMAND:
+            if(LOWORD(wp)==112&&HIWORD(wp)==BN_CLICKED){nl::ui::setMotionEnabled(SendMessageW(reinterpret_cast<HWND>(lp),BM_GETCHECK,0,0)==BST_CHECKED);WritePrivateProfileStringW(L"Nullight",L"animatedTheme",nl::ui::motionEnabled()?L"1":L"0",iniPath().c_str());return 0;}
+            if(LOWORD(wp)==111&&HIWORD(wp)==BN_CLICKED){bool on=SendMessageW(previewTransitions,BM_GETCHECK,0,0)==BST_CHECKED;SetWindowTextW(previewAfterLabel,on?L"En transition":L"Après réglages");SetWindowTextW(previewDetail,on?L"Transitions visibles : les deux lignes peuvent différer dans le temps.":L"Même image sur les deux lignes · clique une case pour voir sa LED.");RECT r=contentRect({405,295,812,398});InvalidateRect(hwnd,&r,FALSE);return 0;}
+            if(HIWORD(wp)==BN_CLICKED&&LOWORD(wp)>=200&&LOWORD(wp)<=204){showPage(LOWORD(wp)-200);return 0;}
+            if(HIWORD(wp)==BN_CLICKED)switch(LOWORD(wp)) {
+                case 101: {auto c=readConfig();saveSettings();engine.start(c,selection(modeControl));activeMode=selection(modeControl);activeConfig=c;hasConfig=true;refreshSummary();showPage(0);return 0;}
+                case 102: {engine.stop();SetWindowTextW(statusWindow,engine.snapshot().output.c_str());refreshSummary();InvalidateRect(hwnd,nullptr,FALSE);return 0;}
+                case 103: exportReport();return 0;
+                case 105: showPattern();return 0;
+                case 110: MessageBoxW(hwnd,L"Une case correspond à une LED.\n\nSur ton écran : la couleur moyenne de sa zone.\nAprès réglages : la même image avec gamma, luminosité et calibration. Une différence de clarté est normale.\n\nVoir le lissage : ajoute les transitions réelles ; le bas peut alors garder brièvement une ancienne teinte. Laisse cette case décochée pour comparer les réglages.\n\nLes flèches indiquent l'ordre de lecture des cases, pas le sens du câble :\nHaut : gauche vers droite ; Droite : haut vers bas ;\nBas : droite vers gauche ; Gauche : bas vers haut.\n\nAvec des LED déplacées, les cases sont regroupées selon leur côté le plus proche, puis triées dans cet ordre. Clique une case pour voir son numéro physique.",L"Lire les couleurs et les flèches",MB_OK|MB_ICONINFORMATION);return 0;
+                case 106: {auto config=readConfig();engine.stop();if(nl::editLayout(hwnd,config,(directory()/L"profiles").wstring()))updateEditedConfig(config);else SetWindowTextW(statusWindow,L"Editeur ferme. Capture arretee ; cliquez sur Demarrer pour reprendre.");return 0;}
+                case 107: {auto config=readConfig();engine.stop();if(nl::editColors(hwnd,config))updateEditedConfig(config);else SetWindowTextW(statusWindow,L"Editeur ferme. Capture arretee ; cliquez sur Demarrer pour reprendre.");return 0;}
+                case 108: {auto config=readConfig();engine.stop();if(nl::editPerformance(hwnd,config))updateEditedConfig(config);else SetWindowTextW(statusWindow,L"Editeur ferme. Capture arretee ; cliquez sur Demarrer pour reprendre.");return 0;}
+                case 109: {auto config=readConfig();engine.stop();if(nl::editDepth(hwnd,config))updateEditedConfig(config);else SetWindowTextW(statusWindow,L"Editeur ferme. Capture arretee ; cliquez sur Demarrer pour reprendre.");return 0;}
+                case 104: {
+                    refreshScreens();auto h=fields[19].control;auto selected=textOf(h);
+                    SendMessageW(h,CB_RESETCONTENT,0,0);
+                    for(const auto& port:nl::serialPorts())SendMessageW(h,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(port.c_str()));
+                    SetWindowTextW(h,selected.c_str());return 0;
+                }
+            }break;
+        case WM_LBUTTONDOWN: {
+            int x=int(short(LOWORD(lp))),y=int(short(HIWORD(lp)));if(!sidebarOpen)x=232+MulDiv(x-96,920,1056);
+            if(page==0&&hasConfig&&x>=405&&x<812&&y>=318&&y<398){
+                size_t zone=size_t((x-405)*activeConfig.count()/407);int edge=0;size_t local=zone;auto walk=nl::screenWalk(activeConfig);int counts[]{int(walk[0].size()),int(walk[1].size()),int(walk[2].size()),int(walk[3].size())};
+                while(edge<3&&local>=size_t(counts[edge])){local-=size_t(counts[edge]);++edge;}
+                const wchar_t* sides[]{L"Haut",L"Droite",L"Bas",L"Gauche"};
+                auto detail=std::wstring(sides[edge])+L" • LED physique "+std::to_wstring(walk[edge][local]+1)+L" • même zone sur les deux lignes";
+                SetWindowTextW(previewDetail,detail.c_str());return 0;
+            }break;
+        }
+        case WM_TIMER: {
+            if(!nl::ui::foregroundVisible(hwnd))return 0;
+            if(wp==3){updateSidebar();if(nl::ui::animate(hwnd)){backdropPage=-1;InvalidateRect(hwnd,nullptr,FALSE);nl::ui::repaintChildren(hwnd);}return 0;}
+            if(wp==2){if(page==0&&engine.running()){
+                static uint64_t lastFrame=~uint64_t(0),lastSend=~uint64_t(0);auto [frame,send]=engine.revisions();bool transitions=SendMessageW(previewTransitions,BM_GETCHECK,0,0)==BST_CHECKED;
+                if(frame!=lastFrame||(transitions&&send!=lastSend)){lastFrame=frame;lastSend=send;RECT preview=contentRect({405,295,812,398});InvalidateRect(hwnd,&preview,FALSE);}
+            }return 0;}
+            if(!engine.running()||IsIconic(hwnd)) return 0;
+            static uint64_t previousFrames=0,previousSends=0;static auto previous=steady_clock::now();
+            const auto now=steady_clock::now();const auto s=engine.snapshot();const double dt=duration<double>(now-previous).count();
+            const auto frames=s.frames>=previousFrames?s.frames-previousFrames:0;
+            const auto sends=s.sends>=previousSends?s.sends-previousSends:0;
+            std::wostringstream text;text<<s.capture<<L"\n"<<s.output<<L"\n"<<std::fixed<<std::setprecision(1)
+                <<L"Images nouvelles : "<<frames/std::max(.001,dt)<<L"/s | Sortie : "<<sends/std::max(.001,dt)<<L"/s | Appel capture CPU : "<<s.captureMs<<L" ms | Reconnexions : "<<s.reconnects;
+            if(hasConfig&&activeConfig.protocol==2)text<<L"\nUSB : plafond prudent "<<std::min(double(activeConfig.fps),nl::serialMaxFps(activeConfig.count(),activeConfig.baud)*.8)<<L" trames/s a ce debit.";
+            SetWindowTextW(statusWindow,text.str().c_str());previousFrames=s.frames;previousSends=s.sends;previous=now;
+
+            // No live desktop thumbnail: avoid extra readbacks and rendering during games.
+            return 0;
+        }
+        case WM_CTLCOLORSTATIC:case WM_CTLCOLOREDIT:case WM_CTLCOLORLISTBOX:case WM_CTLCOLORBTN:return nl::ui::color(message,wp,lp);
+        case WM_DRAWITEM:nl::ui::drawButton(*reinterpret_cast<DRAWITEMSTRUCT*>(lp));return TRUE;
+        case WM_ERASEBKGND:return 1;
+        case WM_PAINT: {
+            PAINTSTRUCT ps{};auto dc=BeginPaint(hwnd,&ps);RECT r{};GetClientRect(hwnd,&r);
+            if(backdrop&&backdropPage==page&&page==0&&ps.rcPaint.left>=contentX(405)&&ps.rcPaint.top>=295&&ps.rcPaint.right<=contentX(812)&&ps.rcPaint.bottom<=398){auto mem=CreateCompatibleDC(dc);auto old=SelectObject(mem,backdrop);BitBlt(dc,contentX(405),295,contentX(812)-contentX(405),103,mem,contentX(405),295,SRCCOPY);SelectObject(mem,old);DeleteDC(mem);paintColorStrip(dc);EndPaint(hwnd,&ps);return 0;}
+            nl::ui::bufferedPaint(hwnd,dc,renderMainFrame);EndPaint(hwnd,&ps);return 0;
+        }
+        case WM_DESTROY:engine.stop();KillTimer(hwnd,1);KillTimer(hwnd,2);KillTimer(hwnd,3);nl::ui::releaseSurface(hwnd);DeleteObject(font);DeleteObject(titleFont);if(backdrop)DeleteObject(backdrop);if(backdropDC)DeleteDC(backdropDC);PostQuitMessage(0);return 0;
+        }
+    }catch(const std::exception& e){
+        const auto errorText=wide(e.what());
+        if(statusWindow)SetWindowTextW(statusWindow,(L"Operation impossible.\n"+errorText).c_str());
+        MessageBoxW(hwnd,errorText.c_str(),L"Nullight - reglage ou operation impossible",MB_OK|MB_ICONWARNING);
+    }
+    return DefWindowProcW(hwnd,message,wp,lp);
+}
+}
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int show) {
+    if(std::wstring(args)==L"--test-startup-failure") {
+        Engine test;nl::Config config;config.protocol=2;config.serial=L"COM987654";
+        bool rejected=false;
+        try{test.start(config,1);}catch(const std::exception& e){rejected=std::string(e.what()).find("COM987654")!=std::string::npos;}
+        return rejected&&!test.running()&&test.snapshot().frames==0?0:1;
+    }
+    if(std::wstring(args)==L"--test-stop-blackout") {
+        Engine test;nl::Config config;test.start(config,1);
+        const auto deadline=steady_clock::now()+seconds(3);
+        while(test.snapshot().sends==0&&steady_clock::now()<deadline)std::this_thread::sleep_for(milliseconds(10));
+        const auto before=test.snapshot();test.stop();const auto after=test.snapshot();
+        if(before.sends==0||after.colors.size()!=size_t(config.count())||test.running())return 1;
+        for(const auto& c:after.colors)if(c.r!=0||c.g!=0||c.b!=0)return 1;
+        return after.output==L"Simulation arretee"?0:1;
+    }
+    SetThreadDescription(GetCurrentThread(),L"Nullight interface");
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
+    INITCOMMONCONTROLSEX common{sizeof(common),ICC_STANDARD_CLASSES};InitCommonControlsEx(&common);
+    WNDCLASSW wc{};wc.lpfnWndProc=windowProc;wc.hInstance=instance;wc.lpszClassName=L"NullightWindow";
+    wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));wc.hIcon=LoadIconW(nullptr,IDI_APPLICATION);
+    RegisterClassW(&wc);
+    WNDCLASSW pattern{};pattern.hInstance=instance;pattern.lpfnWndProc=patternProc;pattern.lpszClassName=L"NullightPattern";pattern.hCursor=LoadCursorW(nullptr,IDC_ARROW);RegisterClassW(&pattern);
+    RECT size{0,0,1180,790};AdjustWindowRect(&size,WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,FALSE);
+    const auto window=CreateWindowExW(WS_EX_COMPOSITED,wc.lpszClassName,L"Nullight 0.6.3 - Ambiance en jeu",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,size.right-size.left,size.bottom-size.top,nullptr,nullptr,instance,nullptr);
+    if(!window)return 1;
+    if(std::wstring(args)==L"--test-background-work"){
+        nl::Config config;config.protocol=0;engine.start(config,1);std::this_thread::sleep_for(milliseconds(100));auto before=engine.snapshot();
+        syncVisualTimers(window,false);auto allocations=nl::ui::bufferAllocations();
+        for(int i=0;i<100;++i)for(WPARAM timer:{1,2,3})SendMessageW(window,WM_TIMER,timer,0);
+        std::this_thread::sleep_for(milliseconds(150));auto after=engine.snapshot();
+        bool ok=!visualTimersRunning&&nl::ui::bufferAllocations()==allocations&&after.frames>before.frames&&after.sends>before.sends&&engine.running();
+        engine.stop();DestroyWindow(window);return ok?0:1;
+    }
+    if(std::wstring(args)==L"--test-ui-layout"){int result=verifyUILayout(window);DestroyWindow(window);return result;}ShowWindow(window,show);
+    MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){if(!IsDialogMessageW(window,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}}return int(msg.wParam);
+}
