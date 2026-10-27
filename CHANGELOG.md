@@ -3,6 +3,30 @@
 Chaque version est décrite en français puis en anglais.
 Each version is described in French, then in English.
 
+## 0.8.1 — 2026-10-27
+
+### Français
+
+**Corrections du compteur de FPS**
+- Le jeu n'apparaît plus et ne disparaît plus en continu. Windows livrait les événements d'images par paquets d'environ une seconde, alors que le calcul ne regardait que la dernière seconde écoulée : juste avant chaque paquet, il ne trouvait plus d'images et affichait « Aucun jeu détecté ». Les événements arrivent désormais toutes les 100 ms, et les FPS sont calculés sur la dernière seconde d'images reçues.
+- Le jeu suivi reste le même tant qu'il affiche des images, même quand une autre fenêtre passe au premier plan (Nullight, lanceur, navigateur). À défaut, Nullight suit l'application qui affiche le plus d'images, sauf le compositeur de Windows.
+- Les jeux **Vulkan et OpenGL** sont maintenant détectés grâce aux événements du pilote graphique (Microsoft-Windows-DxgKrnl), utilisés quand un jeu ne passe pas par DirectX. L'overlay indique alors « mesure pilote ».
+
+**Projet**
+- Les erreurs et avertissements du compilateur apparaissent dans les annotations GitHub Actions.
+- Le test du capteur vérifie qu'aucune mesure ne décroche pendant un rendu continu et mesure aussi la voie pilote.
+
+### English
+
+**FPS counter fixes**
+- The game no longer keeps appearing and disappearing. Windows delivered frame events in batches of about one second, while the calculation only looked at the last elapsed second: right before each batch it found no frames and showed "Aucun jeu détecté" (no game detected). Events now arrive every 100 ms, and FPS is computed over the last second of received frames.
+- The tracked game stays selected while it keeps presenting frames, even when another window gets focus (Nullight, a launcher, a browser). Otherwise Nullight follows the application presenting the most frames, excluding the Windows compositor.
+- **Vulkan and OpenGL** games are now detected through graphics driver events (Microsoft-Windows-DxgKrnl), used when a game does not go through DirectX. The overlay then shows "mesure pilote" (driver measurement).
+
+**Project**
+- Compiler errors and warnings show up as GitHub Actions annotations.
+- The sensor test checks that readings never drop out during continuous rendering, and also measures the driver path.
+
 ## 0.8.0 — 2026-10-27
 
 ### Français

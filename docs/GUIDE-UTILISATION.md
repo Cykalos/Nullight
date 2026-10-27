@@ -21,7 +21,7 @@ La simulation affiche les compteurs, l'état du moteur et une barre des couleurs
 
 La page **Suivi en jeu** affiche en direct les FPS du jeu au premier plan, le « 1 % bas » (cadence correspondant aux 1 % d'images les plus lentes), le temps d'image, les images réellement composées sur l'écran capturé et les cadences de capture et de LED de Nullight.
 
-- **FPS du jeu** : lus dans les événements Present de Windows (ETW), comme PresentMon. Windows réserve cette lecture aux administrateurs : le bouton **Activer les FPS du jeu** relance Nullight en administrateur et reprend l'Ambilight s'il tournait. Jeux DirectX 9 à 12 ; Vulkan et OpenGL ne sont pas toujours détectés.
+- **FPS du jeu** : lus dans les événements Present de Windows (ETW), comme PresentMon. Windows réserve cette lecture aux administrateurs : le bouton **Activer les FPS du jeu** relance Nullight en administrateur et reprend l'Ambilight s'il tournait. Jeux DirectX 9 à 12 mesurés directement ; Vulkan et OpenGL mesurés par les événements du pilote graphique (l'overlay indique alors « mesure pilote »). Le jeu suivi reste le même tant qu'il affiche des images, même si une autre fenêtre passe au premier plan.
 - **Overlay** : cocher **Afficher l'overlay FPS par-dessus le jeu**, puis choisir l'écran et le coin. Le panneau laisse passer les clics, ne prend pas le focus et n'apparaît ni dans les LED ni dans les captures d'écran. Il fonctionne sur n'importe quel écran, quelle que soit sa taille ou sa résolution.
 - Les jeux en **plein écran exclusif** masquent toute fenêtre, overlay compris : utiliser le mode « fenêtré sans bordure ».
 - Comparer avec et sans overlay : une fenêtre au premier plan peut, selon le pilote, empêcher certaines optimisations d'affichage plein écran.

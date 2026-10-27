@@ -1,10 +1,14 @@
-NULLIGHT 0.8.0 — VERSION DE TEST WINDOWS
+NULLIGHT 0.8.1 — VERSION DE TEST WINDOWS
 
 Quitte l'ancienne version et Hyperion pour libérer COM4.
 Lance Nullight.exe en conservant les autres fichiers de ce dossier.
 Tes réglages enregistrés précédemment sont conservés.
 Appliquer et démarrer lance l'Ambilight ; réduis ensuite la fenêtre pour jouer.
 Arrêter et éteindre arrête la capture et tente d'éteindre le ruban.
+
+COMPTEUR DE FPS — 0.8.1
+Le jeu ne disparaît plus par intermittence du compteur.
+Les jeux Vulkan et OpenGL sont aussi détectés (« mesure pilote »).
 
 SUIVI EN JEU — 0.8.0
 Nouvelle page Suivi en jeu : FPS du jeu, 1 % bas, temps d'image.
