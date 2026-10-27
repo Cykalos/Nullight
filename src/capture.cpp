@@ -120,7 +120,19 @@ bool Reducer::submit(ID3D11Texture2D* texture,DXGI_MODE_ROTATION rotation) {
         check(device_->CreateTexture2D(&copy,nullptr,&input_),"Texture de capture GPU");
         check(device_->CreateShaderResourceView(input_.Get(),nullptr,&inputView_),"Vue de capture GPU");
     }
-    context_->CopyResource(input_.Get(),texture);
+    if(regions_.empty()||regionWidth_!=desc.Width||regionHeight_!=desc.Height||regionRotation_!=rotation) {
+        const auto zones=makeZones(config_);
+        regions_=captureRegions(zones,desc.Width,desc.Height,int(rotation));
+        regionWidth_=desc.Width; regionHeight_=desc.Height; regionRotation_=rotation;
+    }
+    // Copy only the screen borders the zones read. Pixels outside these regions are
+    // never sampled, so the rest of input_ may hold stale data.
+    if(regions_.size()==1&&regions_[0].left==0&&regions_[0].top==0&&regions_[0].right==desc.Width&&regions_[0].bottom==desc.Height)
+        context_->CopyResource(input_.Get(),texture);
+    else for(const auto& r:regions_) {
+        const D3D11_BOX box{r.left,r.top,0,r.right,r.bottom,1};
+        context_->CopySubresourceRegion(input_.Get(),0,r.left,r.top,0,texture,0,&box);
+    }
     struct Constants {UINT width,height,rotation,samples,hdr; float white;UINT averaging;float padding;};
     static_assert(sizeof(Constants)==32);
     Constants c{desc.Width,desc.Height,UINT(rotation),UINT(config_.samples),desc.Format==DXGI_FORMAT_R16G16B16A16_FLOAT?1u:0u,config_.hdrWhite,UINT(config_.averaging),0};
@@ -160,6 +172,10 @@ Capture::Capture(const Config& c) {
     D3D_FEATURE_LEVEL level;
     D3D_FEATURE_LEVEL requested[]{D3D_FEATURE_LEVEL_11_0};
     check(D3D11CreateDevice(screen.adapter.Get(),D3D_DRIVER_TYPE_UNKNOWN,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,requested,1,D3D11_SDK_VERSION,&device_,&level,&context_),"Initialisation Direct3D 11");
+    // Let the game's GPU work run first. Negative priorities need no privilege; a busy
+    // GPU only delays LED frames (the reducer ring never waits), never the game.
+    ComPtr<IDXGIDevice> dxgiDevice;
+    if(SUCCEEDED(device_.As(&dxgiDevice))) dxgiDevice->SetGPUThreadPriority(-5);
     ComPtr<IDXGIOutput5> output5;
     if(SUCCEEDED(screen.output.As(&output5))) {
         DXGI_FORMAT formats[]{DXGI_FORMAT_B8G8R8A8_UNORM,DXGI_FORMAT_R16G16B16A16_FLOAT};
@@ -173,7 +189,9 @@ Capture::Capture(const Config& c) {
     DXGI_OUTDUPL_DESC desc{}; duplication_->GetDesc(&desc); rotation_=desc.Rotation;
     reducer_=std::make_unique<Reducer>(device_.Get(),context_.Get(),c);
 }
-bool Capture::tick(std::vector<Color>& colors) {
+bool Capture::collect(std::vector<Color>& colors) { return reducer_->poll(colors); }
+bool Capture::tick(std::vector<Color>& colors,bool* submitted) {
+    if(submitted) *submitted=false;
     bool changed=reducer_->poll(colors);
     ComPtr<IDXGIResource> resource; DXGI_OUTDUPL_FRAME_INFO info{};
     const auto hr=duplication_->AcquireNextFrame(0,&info,&resource);
@@ -182,7 +200,8 @@ bool Capture::tick(std::vector<Color>& colors) {
     struct Release { IDXGIOutputDuplication* p; ~Release(){p->ReleaseFrame();} } release{duplication_.Get()};
     if(info.LastPresentTime.QuadPart!=0) {
         ComPtr<ID3D11Texture2D> texture; check(resource.As(&texture),"Texture DXGI");
-        reducer_->submit(texture.Get(),rotation_);
+        const bool sent=reducer_->submit(texture.Get(),rotation_);
+        if(submitted) *submitted=sent;
     }
     return changed;
 }

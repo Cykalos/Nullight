@@ -64,7 +64,7 @@ void createInterface(){
     sidebarSubtitle=control(L"STATIC",L"AMBIANCE EN JEU",0,26,80,173,26);ShowWindow(sidebarSubtitle,SW_HIDE);
     const wchar_t* nav[]{L"Tableau de bord",L"Installation",L"Couleurs",L"Capture",L"Aide"};
     for(int i=0;i<5;++i){navigation[i]=button(nav[i],12,146+i*54,48,200+i,4);SetPropW(navigation[i],L"nlCompact",reinterpret_cast<HANDLE>(1));nl::ui::tooltip(navigation[i],nav[i]);}
-    sidebarFooter=control(L"STATIC",L"0.6.3  •  Version de test\n\nCapture GPU\nFond animé",0,26,657,167,105);ShowWindow(sidebarFooter,SW_HIDE);
+    sidebarFooter=control(L"STATIC",NULLIGHT_VERSION_W L"  •  Version de test\n\nCapture GPU\nFond animé",0,26,657,167,105);ShowWindow(sidebarFooter,SW_HIDE);
     pageTitle=control(L"STATIC",L"",0,232,30,920,42);nl::ui::setBackdrop(pageTitle,false);SendMessageW(pageTitle,WM_SETFONT,reinterpret_cast<WPARAM>(titleFont),TRUE);
     pageSubtitle=control(L"STATIC",L"",0,234,79,916,26);nl::ui::setBackdrop(pageSubtitle,false);
     helpTitle=control(L"STATIC",L"COMPRENDRE CE RÉGLAGE",0,880,143,252,32);

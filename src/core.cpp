@@ -254,4 +254,49 @@ std::vector<uint8_t> adalightPacket(std::span<const uint8_t> rgb) {
     p.insert(p.end(),rgb.begin(),rgb.end()); return p;
 }
 double serialMaxFps(int count,int baud) { return double(baud)/(10.0*(3.0*count+6)); }
+std::vector<PixelRect> captureRegions(std::span<const Zone> zones,uint32_t width,uint32_t height,int rotation,uint32_t tile) {
+    if(width==0||height==0||tile==0)throw std::runtime_error("Surface de capture invalide.");
+    const std::vector<PixelRect> full{{0,0,width,height}};
+    if(zones.empty())return full;
+    const uint32_t columns=(width+tile-1)/tile,rows=(height+tile-1)/tile;
+    std::vector<uint8_t> used(size_t(columns)*rows,0);
+    // Same display-to-surface mapping as the reducer shader. Each mapping only swaps
+    // and/or mirrors axes, so a zone box stays an axis-aligned box on the surface.
+    auto map=[rotation](float u,float v){
+        if(rotation==2)return std::pair{v,1-u};
+        if(rotation==3)return std::pair{1-u,1-v};
+        if(rotation==4)return std::pair{1-v,u};
+        return std::pair{u,v};
+    };
+    for(const auto& z:zones){
+        const auto a=map(z.left,z.top),b=map(z.right,z.bottom);
+        const float u0=std::clamp(std::min(a.first,b.first),0.f,1.f),u1=std::clamp(std::max(a.first,b.first),0.f,1.f);
+        const float v0=std::clamp(std::min(a.second,b.second),0.f,1.f),v1=std::clamp(std::max(a.second,b.second),0.f,1.f);
+        // One pixel of margin on each side absorbs float rounding in the shader.
+        const auto x0=uint32_t(std::max(0.0,std::floor(double(u0)*width)-1)),y0=uint32_t(std::max(0.0,std::floor(double(v0)*height)-1));
+        const auto x1=uint32_t(std::min(double(width),std::floor(double(u1)*width)+2)),y1=uint32_t(std::min(double(height),std::floor(double(v1)*height)+2));
+        for(uint32_t ty=y0/tile;ty<=(y1-1)/tile&&ty<rows;++ty)for(uint32_t tx=x0/tile;tx<=(x1-1)/tile&&tx<columns;++tx)used[size_t(ty)*columns+tx]=1;
+    }
+    // Merge horizontal runs of used tiles, then extend identical runs downward.
+    std::vector<PixelRect> regions,open;
+    for(uint32_t ty=0;ty<=rows;++ty){
+        std::vector<std::pair<uint32_t,uint32_t>> runs;
+        if(ty<rows)for(uint32_t tx=0;tx<columns;){
+            if(!used[size_t(ty)*columns+tx]){++tx;continue;}
+            const uint32_t start=tx;while(tx<columns&&used[size_t(ty)*columns+tx])++tx;runs.push_back({start,tx});
+        }
+        std::vector<PixelRect> next;
+        for(const auto& run:runs){
+            const uint32_t left=run.first*tile,right=std::min(width,run.second*tile);
+            auto same=std::find_if(open.begin(),open.end(),[&](const PixelRect& r){return r.left==left&&r.right==right;});
+            if(same!=open.end()){auto r=*same;r.bottom=std::min(height,(ty+1)*tile);next.push_back(r);open.erase(same);}
+            else next.push_back({left,ty*tile,right,std::min(height,(ty+1)*tile)});
+        }
+        regions.insert(regions.end(),open.begin(),open.end());open=std::move(next);
+    }
+    uint64_t area=0;for(const auto& r:regions)area+=uint64_t(r.right-r.left)*(r.bottom-r.top);
+    // Many small copies or near-full coverage: one full copy is cheaper for the GPU.
+    if(regions.size()>16||area*10>uint64_t(width)*height*7)return full;
+    return regions;
+}
 }

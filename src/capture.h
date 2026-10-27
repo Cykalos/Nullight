@@ -22,6 +22,8 @@ class Reducer {
     ComPtr<ID3D11Texture2D> input_;
     ComPtr<ID3D11ShaderResourceView> inputView_;
     std::array<Slot,3> slots_;
+    std::vector<PixelRect> regions_; // Surface regions copied each frame (see captureRegions).
+    UINT regionWidth_=0, regionHeight_=0; DXGI_MODE_ROTATION regionRotation_{};
     uint64_t serial_ = 0, delivered_ = 0;
     Config config_;
 public:
@@ -38,7 +40,10 @@ class Capture {
 public:
     explicit Capture(const Config& c);
     // false is normal for an unchanged desktop or busy GPU. Exceptions trigger reconnect.
-    bool tick(std::vector<Color>& colors);
+    // submitted reports whether a new frame was sent to the GPU during this call.
+    bool tick(std::vector<Color>& colors, bool* submitted = nullptr);
+    // Non-blocking read of a finished GPU result, used shortly after a submission.
+    bool collect(std::vector<Color>& colors);
 };
 void check(HRESULT hr, const char* operation);
 }

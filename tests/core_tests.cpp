@@ -227,6 +227,26 @@ int main(int argc,char** argv){try{
     }
     // Optimized build benchmark: output pipeline only, not capture or game impact.
     c={};colors.assign(c.count(),{.25f,.4f,.8f});std::vector<nl::Color> state=colors;
+    {
+        // Partial GPU copy plan: every sampled pixel must be inside a copied region.
+        auto covered=[](const std::vector<nl::PixelRect>& regions,uint32_t x,uint32_t y){for(const auto& r:regions)if(x>=r.left&&x<r.right&&y>=r.top&&y<r.bottom)return true;return false;};
+        for(int rotation:{1,2,3,4})for(auto size:{std::pair<uint32_t,uint32_t>{2560,1440},{3840,2160},{1920,1080},{1080,1920}}){
+            nl::Config c;c.top=27;c.right=17;c.bottom=25;c.left=17;c.depth=.08f;c.verticalDepth=.05f;
+            const auto zones=nl::makeZones(c);const auto regions=nl::captureRegions(zones,size.first,size.second,rotation);
+            uint64_t area=0;for(const auto& r:regions){require(r.left<r.right&&r.top<r.bottom&&r.right<=size.first&&r.bottom<=size.second,"capture region inside surface");area+=uint64_t(r.right-r.left)*(r.bottom-r.top);}
+            require(area*2<uint64_t(size.first)*size.second,"border layout copies less than half of the screen");
+            require(regions.size()<=6,"border layout needs only a few copies");
+            for(const auto& z:zones)for(int sy=0;sy<16;++sy)for(int sx=0;sx<16;++sx){
+                float u=z.left+(z.right-z.left)*(sx+.5f)/16,v=z.top+(z.bottom-z.top)*(sy+.5f)/16;
+                if(rotation==2){float t=u;u=v;v=1-t;}else if(rotation==3){u=1-u;v=1-v;}else if(rotation==4){float t=u;u=1-v;v=t;}
+                const uint32_t x=std::min(uint32_t(u*size.first),size.first-1),y=std::min(uint32_t(v*size.second),size.second-1);
+                require(covered(regions,x,y),"every shader sample lies in a copied region");
+            }
+        }
+        const std::vector<nl::Zone> whole{{0,0,1,1}};const auto all=nl::captureRegions(whole,1920,1080,1);
+        require(all.size()==1&&all[0].left==0&&all[0].top==0&&all[0].right==1920&&all[0].bottom==1080,"full-screen zone falls back to one full copy");
+        rejects([]{nl::captureRegions(std::vector<nl::Zone>{{0,0,1,1}},0,1080,1);},"empty surface rejected");
+    }
     constexpr int iterations=20000;size_t consumed=0;
     const auto begin=std::chrono::steady_clock::now();
     for(int i=0;i<iterations;++i){nl::smooth(state,colors,.3f);auto bytes=nl::encode(state,c);auto packets=nl::ddpPackets(bytes,1);consumed+=packets[0][10];}

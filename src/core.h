@@ -76,4 +76,11 @@ std::vector<uint8_t> encode(std::span<const Color> linear, const Config& c);
 std::vector<std::vector<uint8_t>> ddpPackets(std::span<const uint8_t> rgb, uint8_t sequence);
 std::vector<uint8_t> adalightPacket(std::span<const uint8_t> rgb);
 double serialMaxFps(int count, int baud);
+// Pixel rectangle on the captured surface; right and bottom are exclusive.
+struct PixelRect { uint32_t left{}, top{}, right{}, bottom{}; };
+// Surface regions the GPU reducer actually reads for these zones. Rotation uses
+// DXGI_MODE_ROTATION values (1 identity, 2 = 90, 3 = 180, 4 = 270 degrees).
+// Copying only these regions avoids a full-screen GPU copy per captured frame.
+// Returns a single full-surface rectangle when partial copies would not pay off.
+std::vector<PixelRect> captureRegions(std::span<const Zone> zones, uint32_t width, uint32_t height, int rotation, uint32_t tile = 32);
 }

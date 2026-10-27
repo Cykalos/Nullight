@@ -2,6 +2,8 @@
 #include "output.h"
 #include "editors.h"
 #include "ui.h"
+#include "pacing.h"
+#include "version.h"
 #include <windows.h>
 #include <commctrl.h>
 #include <algorithm>
@@ -64,6 +66,15 @@ public:
             std::vector<nl::Color> rawColors(c.count());
             auto retry=steady_clock::now(),next=retry;
             nl::NaturalContrast contrast;auto lastColorTime=retry;
+            nl::Pacer pacer;
+            const auto period=duration_cast<steady_clock::duration>(duration<double>(1.0/cadence));
+            // GPU reduction normally finishes within a millisecond or two. Reading it back
+            // shortly after submission removes up to one full capture period of latency.
+            const auto readback=std::min<steady_clock::duration>(milliseconds(4),period/2);
+            auto publish=[&](steady_clock::time_point at){
+                rawColors=colors;contrast.apply(colors,c,float(duration<double,std::milli>(at-lastColorTime).count()));lastColorTime=at;
+                std::lock_guard lock(mutex_);target_=colors;state_.capturedColors=rawColors;state_.capturedTarget=colors;hasTarget_=true;state_.frames++;
+            };
             while(!stop.stop_requested()) {
                 if(!outputReady_) {
                     {std::lock_guard lock(mutex_);state_.capture=L"Capture en pause : controleur deconnecte";}
@@ -85,25 +96,31 @@ public:
                 } else try {
                     if(!capture&&begin>=retry) capture=std::make_unique<nl::Capture>(c);
                     if(capture) {
-                        const bool fresh=capture->tick(colors);
-                        if(fresh){rawColors=colors;contrast.apply(colors,c,float(duration<double,std::milli>(begin-lastColorTime).count()));lastColorTime=begin;}
-                        std::lock_guard lock(mutex_);
-                        if(fresh){target_=colors;state_.capturedColors=rawColors;state_.capturedTarget=colors;hasTarget_=true;state_.frames++;}
-                        state_.capture=c.contrastStrength>0?L"DXGI + calcul GPU | Contraste naturel : "+std::to_wstring(int(std::lround(c.contrastStrength*100)))+L" %":L"DXGI + calcul GPU | derniere couleur conservee si image fixe";
-                        if(c.averaging==1)state_.capture+=L" | Moyenne visuelle";
-                        state_.captureMs=duration<double,std::milli>(steady_clock::now()-begin).count();
+                        bool submitted=false;
+                        if(capture->tick(colors,&submitted))publish(begin);
+                        {
+                            std::lock_guard lock(mutex_);
+                            state_.capture=c.contrastStrength>0?L"DXGI + calcul GPU | Contraste naturel : "+std::to_wstring(int(std::lround(c.contrastStrength*100)))+L" %":L"DXGI + calcul GPU | derniere couleur conservee si image fixe";
+                            if(c.averaging==1)state_.capture+=L" | Moyenne visuelle";
+                            state_.captureMs=duration<double,std::milli>(steady_clock::now()-begin).count();
+                        }
+                        if(submitted&&!stop.stop_requested()){
+                            pacer.sleepUntil(steady_clock::now()+readback);
+                            if(capture->collect(colors))publish(steady_clock::now());
+                        }
                     }
                 } catch(const std::exception& e) {
                     capture.reset();retry=begin+seconds(5);
                     std::lock_guard lock(mutex_);state_.capture=wide(e.what());state_.reconnects++;
                 }
-                next+=duration_cast<steady_clock::duration>(duration<double>(1.0/cadence));
+                next+=period;
                 if(next<steady_clock::now()) next=steady_clock::now();
-                std::this_thread::sleep_until(next);
+                pacer.sleepUntil(next);
             }
         });
         outputThread_=std::jthread([this,c,mode,initial=std::move(initialOutput)](std::stop_token stop) mutable {
-            SetThreadDescription(GetCurrentThread(),L"Nullight output");(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);
+            SetThreadDescription(GetCurrentThread(),L"Nullight output");SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);
+            nl::Pacer pacer;
             std::unique_ptr<nl::Output> output=std::move(initial);
             std::vector<nl::Color> target(c.count()),smoothed(c.count());
             auto previous=steady_clock::now(),next=previous,retry=previous,ready=previous;
@@ -146,7 +163,7 @@ public:
                 previous=now;
                 next+=duration_cast<steady_clock::duration>(duration<double>(1.0/fps));
                 if(next<steady_clock::now()) next=steady_clock::now();
-                std::this_thread::sleep_until(next);
+                pacer.sleepUntil(next);
             }
             if(blackoutRequested_) {
                 try {
@@ -332,7 +349,7 @@ void exportReport() {
     const auto s=engine.snapshot();const auto file=directory()/L"diagnostic-Nullight.txt";
     std::ofstream out(file);
     if(!out)throw std::runtime_error("Impossible de creer le rapport a cote du logiciel.");
-    out<<"Nullight 0.6.3 - diagnostic\nCapture: "<<s.frames<<" images nouvelles\nSortie: "<<s.sends<<" trames soumises\nErreurs/reconnexions: "<<s.reconnects<<"\nDernier appel capture CPU (ms): "<<s.captureMs<<"\n";
+    out<<"Nullight " NULLIGHT_VERSION " - diagnostic\nCapture: "<<s.frames<<" images nouvelles\nSortie: "<<s.sends<<" trames soumises\nErreurs/reconnexions: "<<s.reconnects<<"\nDernier appel capture CPU (ms): "<<s.captureMs<<"\n";
     if(hasConfig)out<<"LED: "<<activeConfig.count()<<"\nCadence demandee: "<<activeConfig.fps<<"\nEchantillons par LED: "<<activeConfig.samples<<"\nProtocole: "<<activeConfig.protocol<<"\nDebit USB: "<<activeConfig.baud<<"\nLimite theorique USB: "<<nl::serialMaxFps(activeConfig.count(),activeConfig.baud)<<" fps\n";
     if(hasConfig)out<<"LED haut/droite/bas/gauche: "<<activeConfig.top<<"/"<<activeConfig.right<<"/"<<activeConfig.bottom<<"/"<<activeConfig.left
         <<"\nCapture demandee: "<<activeConfig.captureFps<<"\nDecalage: "<<activeConfig.offset<<"\nSens inverse: "<<activeConfig.reverse<<"\nZones personnalisees: "<<activeConfig.customZones.size()
@@ -482,6 +499,7 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
 }
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int show) {
+    nl::disablePowerThrottling();
     if(std::wstring(args)==L"--test-startup-failure") {
         Engine test;nl::Config config;config.protocol=2;config.serial=L"COM987654";
         bool rejected=false;
@@ -505,7 +523,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int show) {
     RegisterClassW(&wc);
     WNDCLASSW pattern{};pattern.hInstance=instance;pattern.lpfnWndProc=patternProc;pattern.lpszClassName=L"NullightPattern";pattern.hCursor=LoadCursorW(nullptr,IDC_ARROW);RegisterClassW(&pattern);
     RECT size{0,0,1180,790};AdjustWindowRect(&size,WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,FALSE);
-    const auto window=CreateWindowExW(WS_EX_COMPOSITED,wc.lpszClassName,L"Nullight 0.6.3 - Ambiance en jeu",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,size.right-size.left,size.bottom-size.top,nullptr,nullptr,instance,nullptr);
+    const auto window=CreateWindowExW(WS_EX_COMPOSITED,wc.lpszClassName,L"Nullight " NULLIGHT_VERSION_W L" - Ambiance en jeu",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,size.right-size.left,size.bottom-size.top,nullptr,nullptr,instance,nullptr);
     if(!window)return 1;
     if(std::wstring(args)==L"--test-background-work"){
         nl::Config config;config.protocol=0;engine.start(config,1);std::this_thread::sleep_for(milliseconds(100));auto before=engine.snapshot();
