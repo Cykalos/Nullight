@@ -231,12 +231,12 @@ int main(int argc,char** argv){try{
         // Partial GPU copy plan: every sampled pixel must be inside a copied region.
         auto covered=[](const std::vector<nl::PixelRect>& regions,uint32_t x,uint32_t y){for(const auto& r:regions)if(x>=r.left&&x<r.right&&y>=r.top&&y<r.bottom)return true;return false;};
         for(int rotation:{1,2,3,4})for(auto size:{std::pair<uint32_t,uint32_t>{2560,1440},{3840,2160},{1920,1080},{1080,1920}}){
-            nl::Config c;c.top=27;c.right=17;c.bottom=25;c.left=17;c.depth=.08f;c.verticalDepth=.05f;
-            const auto zones=nl::makeZones(c);const auto regions=nl::captureRegions(zones,size.first,size.second,rotation);
+            nl::Config frame;frame.top=27;frame.right=17;frame.bottom=25;frame.left=17;frame.depth=.08f;frame.verticalDepth=.05f;
+            const auto frameZones=nl::makeZones(frame);const auto regions=nl::captureRegions(frameZones,size.first,size.second,rotation);
             uint64_t area=0;for(const auto& r:regions){require(r.left<r.right&&r.top<r.bottom&&r.right<=size.first&&r.bottom<=size.second,"capture region inside surface");area+=uint64_t(r.right-r.left)*(r.bottom-r.top);}
             require(area*2<uint64_t(size.first)*size.second,"border layout copies less than half of the screen");
             require(regions.size()<=6,"border layout needs only a few copies");
-            for(const auto& z:zones)for(int sy=0;sy<16;++sy)for(int sx=0;sx<16;++sx){
+            for(const auto& z:frameZones)for(int sy=0;sy<16;++sy)for(int sx=0;sx<16;++sx){
                 float u=z.left+(z.right-z.left)*(sx+.5f)/16,v=z.top+(z.bottom-z.top)*(sy+.5f)/16;
                 if(rotation==2){float t=u;u=v;v=1-t;}else if(rotation==3){u=1-u;v=1-v;}else if(rotation==4){float t=u;u=1-v;v=t;}
                 const uint32_t x=std::min(uint32_t(u*size.first),size.first-1),y=std::min(uint32_t(v*size.second),size.second-1);
@@ -257,6 +257,7 @@ int main(int argc,char** argv){try{
         require(nl::frameStats(steady,steady.back()+3).fps==0,"stopped application reports zero");
         require(nl::frameStats(std::vector<double>{1.0},1.0).frames==0,"single present gives no rate");
         std::vector<double> few{0,.1,.2};s=nl::frameStats(few,.2);require(std::abs(s.fps-10)<1e-6&&s.lowFps==0,"low needs enough samples");
+        s=nl::frameStats(steady,steady.back()+1.5);require(std::abs(s.fps-120)<.5,"late batched delivery keeps the rate stable");
     }
     constexpr int iterations=20000;size_t consumed=0;
     const auto begin=std::chrono::steady_clock::now();

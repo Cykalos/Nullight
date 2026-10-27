@@ -256,9 +256,9 @@ std::vector<uint8_t> adalightPacket(std::span<const uint8_t> rgb) {
 double serialMaxFps(int count,int baud) { return double(baud)/(10.0*(3.0*count+6)); }
 FrameStats frameStats(std::span<const double> t,double now,double window) {
     FrameStats s;
-    if(t.size()<2||!std::isfinite(now)||now-t.back()>2.0)return s;
+    if(t.size()<2||!std::isfinite(now)||now-t.back()>2.5)return s;
     size_t first=t.size()-1;
-    while(first>0&&t[first-1]>=now-window)--first;
+    while(first>0&&t[first-1]>=t.back()-window)--first;
     const size_t inWindow=t.size()-first;
     if(inWindow>=2&&t.back()>t[first]){s.frames=inWindow;s.fps=double(inWindow-1)/(t.back()-t[first]);s.frameMs=1000.0/s.fps;}
     std::vector<double> intervals;intervals.reserve(t.size()-1);

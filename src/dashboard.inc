@@ -137,7 +137,7 @@ void createInterface(){
     label(L"Invisible pour les LED et les captures d'écran. Les jeux en plein écran exclusif\ncachent toute fenêtre : préfère le mode « fenêtré sans bordure ».",256,318,554,48);
     const bool elevated=nl::processElevated();
     elevateButton=button(elevated?L"FPS du jeu activés (mode administrateur)":L"Activer les FPS du jeu (relance en administrateur)…",256,380,554,123);EnableWindow(elevateButton,!elevated);
-    nl::ui::tooltip(elevateButton,L"Les FPS sont lus dans le journal d'événements de Windows (ETW), comme PresentMon, sans rien injecter dans le jeu. Windows réserve cette lecture aux administrateurs. Jeux DirectX 9 à 12 ; Vulkan et OpenGL ne sont pas toujours détectés.");
+    nl::ui::tooltip(elevateButton,L"Les FPS sont lus dans le journal d'événements de Windows (ETW), comme PresentMon, sans rien injecter dans le jeu. Windows réserve cette lecture aux administrateurs. DirectX 9 à 12, Vulkan et OpenGL (ces deux derniers par les événements du pilote).");
     label(L"Sans administrateur, l'overlay affiche quand même les images de l'écran\ncapturé et les cadences de Nullight.",256,426,554,48);
     label(L"FENÊTRE",256,497,554);
     trayToggle=control(L"BUTTON",L"Fermer la fenêtre = réduire dans la zone de notification",BS_AUTOCHECKBOX|WS_TABSTOP,256,535,554,25,124);
