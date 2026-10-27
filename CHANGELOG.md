@@ -22,7 +22,7 @@ Version centrée sur l'impact en jeu et la régularité des LED.
 **Projet**
 - Numéro de version défini une seule fois dans `CMakeLists.txt` et utilisé par l'interface et le diagnostic.
 - `build.ps1` détecte la version et reprend automatiquement les réglages de la dernière version compilée.
-- Compilation et tests automatiques sous Windows avec GitHub Actions. Les tags `v*` publient une release avec ce changelog.
+- Compilation et tests automatiques sous Windows avec GitHub Actions. Publier une release GitHub y attache le build Windows et reprend ce changelog dans ses notes.
 - README et changelog en français et en anglais. L'ancien README devient `docs/GUIDE-UTILISATION.md`.
 - Nouveaux tests du découpage des zones copiées (4 rotations, 4 résolutions).
 
@@ -43,7 +43,7 @@ Release focused on in-game impact and LED smoothness.
 **Project**
 - Version number defined once in `CMakeLists.txt` and used by the UI and the diagnostic report.
 - `build.ps1` detects the version and reuses the settings of the latest previous build.
-- Automatic Windows build and tests with GitHub Actions. `v*` tags publish a release that includes this changelog.
+- Automatic Windows build and tests with GitHub Actions. Publishing a GitHub release attaches the Windows build and sets its notes from this changelog.
 - README and changelog in French and English. The former README becomes `docs/GUIDE-UTILISATION.md`.
 - New tests for the copied-region planner (4 rotations, 4 resolutions).
 
