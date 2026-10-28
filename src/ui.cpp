@@ -92,6 +92,8 @@ void setText(HWND control,const std::wstring& text){
     if(!control)return;
     const int length=GetWindowTextLengthW(control);
     if(length==int(text.size())){std::wstring current(size_t(length)+1,L'\0');GetWindowTextW(control,current.data(),length+1);current.resize(size_t(length));if(current==text)return;}
+    // WM_SETREDRAW TRUE also sets WS_VISIBLE: hidden controls take the plain path.
+    if(!(GetWindowLongPtrW(control,GWL_STYLE)&WS_VISIBLE)){SetWindowTextW(control,text.c_str());return;}
     SendMessageW(control,WM_SETREDRAW,FALSE,0);SetWindowTextW(control,text.c_str());SendMessageW(control,WM_SETREDRAW,TRUE,0);
     InvalidateRect(control,nullptr,FALSE);
 }

@@ -156,7 +156,7 @@ struct Editor {
             add(L"STATIC",L"Profondeur de capture depuis les bords vers le centre",20,18,660,30);
             field(L"Bords haut et bas (%)",config.depth*100,70);
             field(L"Bords gauche et droite (%)",config.verticalDepth*100,110);
-            add(L"STATIC",L"Diminuez ces valeurs si les couleurs sont prises trop loin du bord.\n2 % correspond a environ 22 pixels sur un ecran de 1080 pixels de haut,\net 38 pixels sur 1920 pixels de large.\n\nLe nombre, le depart, le sens et la longueur de chaque zone sont conserves.\nLes zones importees sont ajustees sans regenerer le cadre.",20,155,660,125);
+            add(L"STATIC",L"Diminuez ces valeurs si les couleurs sont prises trop loin du bord.\n2 % correspond a environ 22 pixels sur un ecran de 1080 pixels de haut,\net 38 pixels sur 1920 pixels de large.\n\nLe nombre, le départ, le sens et la longueur de chaque zone sont conservés.\nLes zones importées sont ajustées sans régénérer le cadre.",20,155,660,130);
             add(L"BUTTON",L"Bords fins : 2 %",20,290,200,32,20,WS_TABSTOP);
             add(L"BUTTON",L"Bords moyens : 5 %",235,290,200,32,21,WS_TABSTOP);
             add(L"BUTTON",L"Appliquer",20,350,155,35,1,WS_TABSTOP|BS_DEFPUSHBUTTON);
@@ -174,7 +174,7 @@ struct Editor {
             SendMessageW(averagingChoice[config.averaging],BM_SETCHECK,BST_CHECKED,0);
             add(L"BUTTON",L"Réactif en jeu",20,300,205,35,36,WS_TABSTOP);
             add(L"BUTTON",L"Transitions douces",240,300,230,35,37,WS_TABSTOP);
-            add(L"STATIC",L"Réactif : suit plus vite les changements (lissage 25 ms).\nDoux : transitions plus lentes et progressives (lissage 90 ms).\nCes boutons demandent 30 captures/s, 60 sorties/s et 256 points par LED.\nLe débit USB peut limiter la fréquence réelle. Les couleurs ne sont pas modifiées.",20,350,660,82);
+            add(L"STATIC",L"Réactif : suit plus vite les changements (lissage 25 ms).\nDoux : transitions plus lentes et progressives (lissage 90 ms).\nCes boutons demandent 30 captures/s, 60 sorties/s et 256 points par LED.\nLe débit USB peut limiter la fréquence réelle. Les couleurs ne sont pas modifiées.",20,350,660,90);
             add(L"BUTTON",L"Appliquer",20,455,155,35,1,WS_TABSTOP|BS_DEFPUSHBUTTON);
             add(L"BUTTON",L"Annuler",190,455,155,35,2,WS_TABSTOP);return;
         }
