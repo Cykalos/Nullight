@@ -43,7 +43,7 @@ void writePositions(const std::wstring& file,std::span<const LedPoint> positions
 }
 ColorComparison compareColors(std::span<const Color> source,std::span<const Color> processed,const Config& config){
     auto c=config;c.order="RGB";c.offset=0;c.reverse=false;ColorComparison result;result.corrected=encode(processed,c);
-    c.brightness=1;c.gamma=1;c.channelGamma={1,1,1};c.gain={1,1,1};c.saturation=1;c.black=0;c.contrastStrength=0;c.whiteCompensation=0;result.source=encode(source,c);return result;
+    c.brightness=1;c.gamma=1;c.channelGamma={1,1,1};c.gain={1,1,1};c.saturation=1;c.black=0;c.contrastStrength=0;c.whiteCompensation=0;c.ledProfile=0;c.vibrance=0;result.source=encode(source,c);return result;
 }
 Color referenceColor(float x,float y,int style){
     x=std::clamp(x,0.f,1.f);y=std::clamp(y,0.f,1.f);
@@ -59,7 +59,7 @@ void setPhysicalZone(Config& config,int physicalLed,Zone zone){
 }
 std::vector<uint8_t> layoutTestFrame(const Config& config,int selected,bool identify,int style){
     config.validate();if(selected<0||selected>=config.count()||style<0||style>2)throw std::runtime_error("Test de disposition invalide.");
-    auto output=config;output.brightness=std::min(config.brightness,.35f);output.contrastStrength=0;output.whiteCompensation=0;
+    auto output=config;output.brightness=std::min(config.brightness,.35f);output.contrastStrength=0;output.whiteCompensation=0;output.ledProfile=0;output.vibrance=0;
     std::vector<Color> colors(config.count());
     if(identify)colors[zoneIndex(size_t(selected),config)]={1,1,1};
     else{
@@ -89,6 +89,8 @@ void Config::validate() const {
        !finiteRange(black,0,.1f)||!finiteRange(hdrWhite,80,1000))
         throw std::runtime_error("Reglage couleur ou geometrie hors limites.");
     if(!finiteRange(whiteCompensation,0,1))throw std::runtime_error("Compensation du blanc : 0 a 100 % attendus.");
+    if(ledProfile<0||ledProfile>=ledProfileCount()||!finiteRange(ledCorrection,0,1)||!finiteRange(vibrance,0,1)||!finiteRange(dominance,0,1))
+        throw std::runtime_error("Type de LED, correction des LED, vibrance ou couleur dominante hors limites.");
     if(!finiteRange(contrastStrength,0,1)||!finiteRange(saturation,0,3)||!finiteRange(channelGamma.r,.1f,4)||!finiteRange(channelGamma.g,.1f,4)||!finiteRange(channelGamma.b,.1f,4))throw std::runtime_error("Contraste, saturation ou gamma RGB hors limites.");
     if(!customZones.empty()&&customZones.size()!=size_t(count()))throw std::runtime_error("Le nombre de zones personnalisees doit correspondre au nombre de LED.");
     if(!ledPositions.empty()&&ledPositions.size()!=size_t(count()))throw std::runtime_error("Le placement doit contenir une position par LED physique.");
@@ -161,9 +163,97 @@ void writeZones(const std::wstring& file,std::span<const Zone> zones) {
     for(const auto& z:zones)output<<z.left<<' '<<z.top<<' '<<z.right<<' '<<z.bottom<<'\n';
     if(!output)throw std::runtime_error("Ecriture des zones incomplete.");
 }
+namespace {
+using Matrix=std::array<double,9>;
+Matrix multiply(const Matrix& a,const Matrix& b){Matrix r{};for(int i=0;i<3;++i)for(int j=0;j<3;++j)for(int k=0;k<3;++k)r[i*3+j]+=a[i*3+k]*b[k*3+j];return r;}
+Matrix inverse(const Matrix& m){
+    const double det=m[0]*(m[4]*m[8]-m[5]*m[7])-m[1]*(m[3]*m[8]-m[5]*m[6])+m[2]*(m[3]*m[7]-m[4]*m[6]);
+    if(std::abs(det)<1e-12)throw std::runtime_error("Profil LED invalide.");
+    return {(m[4]*m[8]-m[5]*m[7])/det,(m[2]*m[7]-m[1]*m[8])/det,(m[1]*m[5]-m[2]*m[4])/det,
+            (m[5]*m[6]-m[3]*m[8])/det,(m[0]*m[8]-m[2]*m[6])/det,(m[2]*m[3]-m[0]*m[5])/det,
+            (m[3]*m[7]-m[4]*m[6])/det,(m[1]*m[6]-m[0]*m[7])/det,(m[0]*m[4]-m[1]*m[3])/det};
+}
+// sRGB primaries, D65 white (IEC 61966-2-1).
+constexpr Matrix srgbToXyz{0.4124564,0.3575761,0.1804375,0.2126729,0.7151522,0.0721750,0.0193339,0.1191920,0.9503041};
+struct LedPrimaries{double x[3],y[3],luminance[3];};
+// Chromaticity (x, y) of the red, green and blue dies and their luminance at full drive.
+// 1 Typical WS2812B/SK6812: mean of the two sources below.
+// 2 Very bluish white: colorimeter measurement of a WS2812B panel (ArgyllCMS list,
+//   Spyder 3): R 0.687/0.294, G 0.152/0.690, B 0.142/0.046, Y 4548/11274/2585.
+// 3 Slightly bluish white: WS2812B datasheet, 620-630/515-530/465-475 nm dies,
+//   550-700/1100-1400/200-400 mcd (mid values).
+constexpr LedPrimaries ledPrimaries[]{
+    {{1,0,0},{0,1,0},{0,0,1}}, // Unused: profile 0 means "no conversion".
+    {{0.6935,0.161,0.1385},{0.2965,0.695,0.058},{1,2.24,0.524}},
+    {{0.687,0.152,0.142},{0.294,0.690,0.046},{1,2.479,0.568}},
+    {{0.700,0.170,0.135},{0.299,0.700,0.070},{1,2.0,0.48}},
+};
+Matrix ledXyz(int profile){
+    if(profile<1||profile>=ledProfileCount())throw std::runtime_error("Profil LED invalide.");
+    const auto& p=ledPrimaries[profile];Matrix m{};
+    for(int c=0;c<3;++c){const double Y=p.luminance[c];m[c]=p.x[c]/p.y[c]*Y;m[3+c]=Y;m[6+c]=(1-p.x[c]-p.y[c])/p.y[c]*Y;}
+    return m;
+}
+}
+std::array<float,9> ledToXyz(int profile){const auto m=ledXyz(profile);std::array<float,9> r{};for(int i=0;i<9;++i)r[i]=float(m[i]);return r;}
+std::array<float,9> ledMatrix(int profile,float strength){
+    std::array<float,9> identity{1,0,0,0,1,0,0,0,1};
+    if(profile==0||strength<=0)return identity;
+    auto t=multiply(inverse(ledXyz(profile)),srgbToXyz);
+    double peak=0;for(int i=0;i<3;++i)peak=std::max(peak,t[i*3]+t[i*3+1]+t[i*3+2]);
+    std::array<float,9> r{};const double s=std::clamp(double(strength),0.0,1.0);
+    for(int i=0;i<9;++i)r[i]=float((1-s)*identity[i]+s*t[i]/peak);
+    return r;
+}
+Color applyMatrix(const std::array<float,9>& m,Color c){
+    // Colors slightly outside the LED gamut (a negative drive) are clipped to zero.
+    return {std::max(0.f,m[0]*c.r+m[1]*c.g+m[2]*c.b),std::max(0.f,m[3]*c.r+m[4]*c.g+m[5]*c.b),std::max(0.f,m[6]*c.r+m[7]*c.g+m[8]*c.b)};
+}
+Color ledDriveToScreen(Color drive,const Config& config){
+    if(config.ledProfile==0||config.ledCorrection<=0)return drive;
+    const auto f=ledMatrix(config.ledProfile,config.ledCorrection);
+    Matrix m{};for(int i=0;i<9;++i)m[i]=f[i];const auto inv=inverse(m);
+    std::array<float,9> r{};for(int i=0;i<9;++i)r[i]=float(inv[i]);
+    return applyMatrix(r,drive);
+}
+Color oklabFromLinear(Color c){
+    const float l=std::cbrt(0.4122214708f*c.r+0.5363325363f*c.g+0.0514459929f*c.b);
+    const float m=std::cbrt(0.2119034982f*c.r+0.6806995451f*c.g+0.1073969566f*c.b);
+    const float s=std::cbrt(0.0883024619f*c.r+0.2817188376f*c.g+0.6299787005f*c.b);
+    return {0.2104542553f*l+0.7936177850f*m-0.0040720468f*s,1.9779984951f*l-2.4285922050f*m+0.4505937099f*s,0.0259040371f*l+0.7827717662f*m-0.8086757660f*s};
+}
+Color linearFromOklab(Color lab){
+    const float l=lab.r+0.3963377774f*lab.g+0.2158037573f*lab.b,m=lab.r-0.1055613458f*lab.g-0.0638541728f*lab.b,s=lab.r-0.0894841775f*lab.g-1.2914855480f*lab.b;
+    const float l3=l*l*l,m3=m*m*m,s3=s*s*s;
+    return {4.0767416621f*l3-3.3077115913f*m3+0.2309699292f*s3,-1.2684380046f*l3+2.6097574011f*m3-0.3413193965f*s3,-0.0041960863f*l3-0.7034186147f*m3+1.7076147010f*s3};
+}
+Color vibrance(Color c,float amount){
+    if(amount<=0||!std::isfinite(c.r)||!std::isfinite(c.g)||!std::isfinite(c.b))return c;
+    const auto lab=oklabFromLinear({std::max(0.f,c.r),std::max(0.f,c.g),std::max(0.f,c.b)});
+    const float chroma=std::hypot(lab.g,lab.b);
+    // Neutrals (chroma below ~0.01) stay neutral; strong colors (>= 0.25) are untouched.
+    const float neutral=std::clamp((chroma-.004f)/.016f,0.f,1.f),muted=std::max(0.f,1-chroma/.25f);
+    const float gain=1+2*std::clamp(amount,0.f,1.f)*neutral*muted;
+    if(gain<=1.0001f)return c;
+    auto positive=[](Color v){return v.r>=-1e-5f&&v.g>=-1e-5f&&v.b>=-1e-5f;};
+    auto at=[&](float k){return linearFromOklab({lab.r,lab.g*k,lab.b*k});};
+    auto result=at(gain);
+    if(!positive(result)){ // Largest chroma that needs no negative light, same hue.
+        float low=1,high=gain;
+        for(int i=0;i<12;++i){const float mid=(low+high)/2;if(positive(at(mid)))low=mid;else high=mid;}
+        result=at(low);
+    }
+    // Bright pastels (a sunset sky) cannot gain chroma at full brightness. Scale the
+    // whole color down instead of clipping a channel: hue and chromaticity are kept,
+    // the color is slightly dimmer, which an LED behind the screen renders well.
+    const float peak=std::max({result.r,result.g,result.b});
+    if(peak>1)result={result.r/peak,result.g/peak,result.b/peak};
+    return {std::clamp(result.r,0.f,1.f),std::clamp(result.g,0.f,1.f),std::clamp(result.b,0.f,1.f)};
+}
 float srgbToLinear(float v) { return v<=.04045f?v/12.92f:std::pow((v+.055f)/1.055f,2.4f); }
 float linearToSrgb(float v) { v=std::clamp(v,0.f,1.f); if(v==1.f)return 1.f; return v<=.0031308f?12.92f*v:1.055f*std::pow(v,1/2.4f)-.055f; }
 Color estimateLedSrgb(Color pwm){return {linearToSrgb(pwm.r),linearToSrgb(pwm.g),linearToSrgb(pwm.b)};}
+Color estimateLedSrgb(Color pwm,const Config& config){return estimateLedSrgb(ledDriveToScreen(pwm,config));}
 float smoothingAlpha(float dtMs,float tauMs) {return tauMs<=0?1.f:-std::expm1(-std::max(0.f,dtMs)/tauMs);}
 void smooth(std::span<Color> state,std::span<const Color> target,float a) {
     if(state.size()!=target.size()) throw std::runtime_error("Taille de lissage incoherente.");
@@ -206,12 +296,18 @@ void NaturalContrast::apply(std::span<Color> colors,const Config& config,float d
 std::vector<uint8_t> encode(std::span<const Color> linear,const Config& c) {
     if(linear.size()!=size_t(c.count())) throw std::runtime_error("Nombre de couleurs incoherent.");
     std::vector<uint8_t> bytes(linear.size()*3);
+    const bool convert=c.ledProfile>0&&c.ledCorrection>0;
+    const auto toLed=convert?ledMatrix(c.ledProfile,c.ledCorrection):std::array<float,9>{};
     for(size_t i=0;i<linear.size();++i) {
         const size_t index=zoneIndex(i,c);
         auto v=linear[index];
         if(c.contrastStrength>0&&std::max({v.r,v.g,v.b})<c.black)v={};
         const float luminance=.2126f*v.r+.7152f*v.g+.0722f*v.b;
         v={std::max(0.f,luminance+(v.r-luminance)*c.saturation),std::max(0.f,luminance+(v.g-luminance)*c.saturation),std::max(0.f,luminance+(v.b-luminance)*c.saturation)};
+        // Perceptual boost first (screen color space), then the physical conversion
+        // to what the LED dies must emit to show that color.
+        if(c.vibrance>0)v=vibrance(v,c.vibrance);
+        if(convert)v=applyMatrix(toLed,v);
         auto channel=[&](float a,float gain,float exponent){
             if(!std::isfinite(a)||a<(c.contrastStrength>0?0.f:c.black)) return 0.f;
             const auto s=linearToSrgb(a*gain);

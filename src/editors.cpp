@@ -18,6 +18,7 @@ struct Editor {
     Config config;bool done=false,accepted=false,color=false,pick=false,performance=false,depth=false;
     HWND window=nullptr,owner=nullptr,summary=nullptr,side=nullptr,position=nullptr,direction=nullptr;
     HWND averagingChoice[2]{};
+    HWND ledChoice=nullptr;
     HFONT font=nullptr;
     std::vector<HWND> inputs;
     HWND zoneInputs[4]{};
@@ -148,9 +149,18 @@ struct Editor {
             field(L"Contraste naturel (%)",config.contrastStrength*100,230);
             add(L"BUTTON",L"Naturel : 40 %",370,230,220,27,22,WS_TABSTOP);
             field(L"Compensation du blanc (%)",config.whiteCompensation*100,270);
-            add(L"STATIC",L"Contraste : distingue les zones sombres et claires sans normaliser la scene.\n0 desactive ; 100 limite la correction a +/-30 % en lumiere lineaire.\nLe seuil noir peut masquer les nuances tres sombres. Les mires LED sont inchangees.\nLes gamma RGB multiplient le gamma global ; 1 est neutre.",20,315,660,105);
-            add(L"BUTTON",L"Appliquer",20,450,155,35,1,WS_TABSTOP|BS_DEFPUSHBUTTON);
-            add(L"BUTTON",L"Annuler",190,450,155,35,2,WS_TABSTOP);return;
+            add(L"STATIC",L"FIDÉLITÉ DES COULEURS",20,318,400,26);
+            add(L"STATIC",L"Type de LED",20,359,220,24);
+            ledChoice=add(WC_COMBOBOXW,L"",245,355,345,200,0,CBS_DROPDOWNLIST|WS_TABSTOP);ui::helpForLabel(ledChoice,L"Type de LED");
+            for(const auto* s:{L"Désactivé (ancien rendu)",L"WS2812B / SK6812 standard",L"Ruban au blanc très bleuté",L"Ruban au blanc peu bleuté"})SendMessageW(ledChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(s));
+            SendMessageW(ledChoice,CB_SETCURSEL,config.ledProfile,0);
+            field(L"Correction des LED (%)",config.ledCorrection*100,395);
+            add(L"BUTTON",L"Rendu fidèle recommandé",370,395,220,27,25,WS_TABSTOP);
+            field(L"Vibrance (%)",config.vibrance*100,435);
+            field(L"Couleur dominante (%)",config.dominance*100,475);
+            add(L"STATIC",L"Les LED reçoivent les couleurs converties vers leurs propres teintes : même blanc et mêmes couleurs que l'écran.\nVibrance : ravive les couleurs pâles sans changer leur teinte. Couleur dominante : les pixels colorés comptent plus.\nLes gamma RGB multiplient le gamma global ; 1 est neutre. Les mires LED ne sont jamais modifiées.",20,515,960,70);
+            add(L"BUTTON",L"Appliquer",20,600,155,35,1,WS_TABSTOP|BS_DEFPUSHBUTTON);
+            add(L"BUTTON",L"Annuler",190,600,155,35,2,WS_TABSTOP);return;
         }
         add(L"STATIC",L"Disposition des LED — toujours vue de face",20,15,920,28);
         add(L"STATIC",L"Glisse un numéro pour déplacer sa LED et sa zone. Quantités à gauche = cadre auto ; positions libres prioritaires.",20,43,960,24);
@@ -238,13 +248,19 @@ struct Editor {
         if(id==1){
             if(depth){resizeCaptureDepth(config,number(inputs[0])/100,number(inputs[1])/100);}
             else if(performance){config.captureFps=integer(inputs[0]);config.fps=integer(inputs[1]);config.samples=integer(inputs[2]);config.smoothMs=number(inputs[3]);config.averaging=SendMessageW(averagingChoice[1],BM_GETCHECK,0,0)==BST_CHECKED?1:0;config.validate();}
-            else if(color){config.saturation=number(inputs[0]);config.channelGamma={number(inputs[1]),number(inputs[2]),number(inputs[3])};config.contrastStrength=number(inputs[4])/100;config.whiteCompensation=number(inputs[5])/100;config.validate();}
+            else if(color){config.saturation=number(inputs[0]);config.channelGamma={number(inputs[1]),number(inputs[2]),number(inputs[3])};config.contrastStrength=number(inputs[4])/100;config.whiteCompensation=number(inputs[5])/100;
+                config.ledProfile=std::max(0,int(SendMessageW(ledChoice,CB_GETCURSEL,0,0)));config.ledCorrection=number(inputs[6])/100;config.vibrance=number(inputs[7])/100;config.dominance=number(inputs[8])/100;config.validate();}
             else applyGeometry(false);
             accepted=true;DestroyWindow(window);return;
         }
         if(id==10){applyGeometry(false);return;}
         if(depth&&(id==20||id==21)){for(auto input:inputs)SetWindowTextW(input,id==20?L"2":L"5");return;}
         if(color&&id==22){SetWindowTextW(inputs[4],L"40");return;}
+        if(color&&id==25){ // Colorimetric LED conversion replaces the empirical white reduction and saturation boost.
+            SendMessageW(ledChoice,CB_SETCURSEL,1,0);
+            const std::pair<int,const wchar_t*> values[]{{0,L"1"},{5,L"0"},{6,L"100"},{7,L"40"},{8,L"30"}};
+            for(auto [index,text]:values)SetWindowTextW(inputs[size_t(index)],text);return;
+        }
         if(id==11){applyGeometry(false);pick=true;SetWindowTextW(summary,L"Cliquez sur la zone ou se trouve la premiere LED physique.");return;}
         if(id==12){
             auto path=std::filesystem::path(profiles)/L"Hyperion-86.zones";
@@ -309,7 +325,7 @@ bool run(HWND owner,Config& config,bool color,const std::wstring& profiles,bool 
     struct HelpScope{HWND previous=ui::setHelpTarget(nullptr);~HelpScope(){ui::setHelpTarget(previous);}} helpScope;
     WNDCLASSW cls{};cls.hInstance=GetModuleHandleW(nullptr);cls.lpfnWndProc=editorProc;cls.lpszClassName=L"NullightEditor";cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hbrBackground=GetSysColorBrush(COLOR_WINDOW);RegisterClassW(&cls);
     Editor editor;editor.config=config;editor.owner=owner;editor.color=color;editor.profiles=profiles;editor.performance=performance;editor.depth=depth;
-    RECT size{0,0,color||performance||depth?1000:1010,performance?510:color?510:depth?410:870};AdjustWindowRect(&size,WS_CAPTION|WS_SYSMENU,FALSE);
+    RECT size{0,0,color||performance||depth?1000:1010,performance?510:color?655:depth?410:870};AdjustWindowRect(&size,WS_CAPTION|WS_SYSMENU,FALSE);
     MONITORINFO monitor{sizeof(monitor)};GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTONEAREST),&monitor);
     RECT parent{};GetWindowRect(owner,&parent);int width=size.right-size.left,height=size.bottom-size.top;
     const int x=std::clamp(int((parent.left+parent.right-width)/2),int(monitor.rcWork.left),std::max(int(monitor.rcWork.left),int(monitor.rcWork.right)-width));

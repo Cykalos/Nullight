@@ -60,6 +60,20 @@ void gpuReferenceTests(){
         require(std::abs(colors[0].r-expected)<.0001f,"Mixed luminance reference");
         const auto bytes=nl::encode(colors,mix);require(std::abs(int(bytes[0])-(averaging==0?188:128))<=1,"End-to-end RGB has exactly one output transfer conversion");
     }
+    // Dominant color: half grey road, half red neon. The weighted mean must match the
+    // CPU reference and be redder than the plain mean.
+    for(UINT y=0;y<height;++y)for(UINT x=0;x<width;++x){auto i=4*(y*width+x);const bool neon=x>=width/2;pixels[i]=neon?0:128;pixels[i+1]=neon?0:128;pixels[i+2]=neon?255:128;pixels[i+3]=255;}
+    initial={pixels.data(),width*4,0};texture.Reset();nl::check(device->CreateTexture2D(&desc,&initial,&texture),"Dominance texture");
+    float plainRed=0;
+    for(float dominance:{0.f,.5f,1.f}){
+        nl::Config dom;dom.top=1;dom.left=dom.right=dom.bottom=0;dom.customZones={{0,0,1,1}};dom.dominance=dominance;
+        nl::Reducer reducer(device.Get(),context.Get(),dom);reducer.submit(texture.Get(),DXGI_MODE_ROTATION_IDENTITY);auto colors=awaitResult(reducer);
+        const float grey=nl::srgbToLinear(128/255.f),wGrey=1,wNeon=1+8*dominance;
+        const float expectedR=(grey*wGrey+1*wNeon)/(wGrey+wNeon),expectedG=grey*wGrey/(wGrey+wNeon);
+        require(std::abs(colors[0].r-expectedR)<.001f&&std::abs(colors[0].g-expectedG)<.001f,"Dominant color weighting reference");
+        if(dominance==0)plainRed=colors[0].r;else require(colors[0].r>plainRed&&colors[0].g<grey/2,"Dominant color favors the colorful half");
+    }
+    std::cout<<"PASS GPU dominant color weighting (0, 50, 100 %)\n";
     nl::Config c;nl::Reducer ring(device.Get(),context.Get(),c);
     require(ring.submit(texture.Get(),DXGI_MODE_ROTATION_IDENTITY),"ring 1");require(ring.submit(texture.Get(),DXGI_MODE_ROTATION_IDENTITY),"ring 2");require(ring.submit(texture.Get(),DXGI_MODE_ROTATION_IDENTITY),"ring 3");require(!ring.submit(texture.Get(),DXGI_MODE_ROTATION_IDENTITY),"bounded GPU ring must drop");awaitResult(ring);
     std::vector<uint16_t> half(width*height*4,0x3c00);desc.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;

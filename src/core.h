@@ -28,6 +28,10 @@ struct Config {
     float saturation = 1;
     float whiteCompensation = 0; // 0: legacy output; 1: secondary half-drive, white third-drive.
     float contrastStrength = 0; // 0 disables; 1 bounds linear-light gain to +/-30%.
+    int ledProfile = 0;      // LED colorimetry preset (ledProfileCount()); 0 = no conversion.
+    float ledCorrection = 1; // 0..1 blend between no conversion and full colorimetric conversion.
+    float vibrance = 0;      // 0..1: OKLab chroma boost for muted colors, hue and lightness kept.
+    float dominance = 0;     // 0..1: colorful pixels weigh more in each zone average (GPU).
     Color gain{1,1,1};
     float black = .003f;
     float hdrWhite = 203;
@@ -60,10 +64,28 @@ std::vector<LedPoint> readPositions(const std::wstring& file);
 void writePositions(const std::wstring& file,std::span<const LedPoint> positions);
 struct ColorComparison { std::vector<uint8_t> source,corrected; };
 ColorComparison compareColors(std::span<const Color> source,std::span<const Color> processed,const Config& config);
+// LED colorimetry. Addressable LEDs (WS2812B, SK6812...) use narrow-band primaries
+// and a bluish native white, unlike the sRGB/D65 screen. The conversion maps a
+// linear sRGB color to the linear LED drive that emits the same chromaticity:
+// T = inverse(LED RGB->XYZ) * (sRGB RGB->XYZ), scaled so that D65 white peaks at 1.
+constexpr int ledProfileCount() { return 4; }
+std::array<float,9> ledToXyz(int profile);              // Row-major, drive 1 = full channel.
+std::array<float,9> ledMatrix(int profile, float strength); // Row-major sRGB -> LED drive.
+Color applyMatrix(const std::array<float,9>& m, Color c);
+// Preview: screen color (linear sRGB) the LEDs emit for a linear drive, the inverse
+// of ledMatrix(). Identity when the conversion is off.
+Color ledDriveToScreen(Color drive, const Config& config);
+// OKLab (Ottosson 2020) from/to linear sRGB.
+Color oklabFromLinear(Color c);
+Color linearFromOklab(Color lab);
+// Vibrance: raises OKLab chroma of muted colors (up to x3 near grey, none above
+// chroma 0.25), keeps neutrals, lightness and hue, and stays inside the sRGB gamut.
+Color vibrance(Color linear, float amount);
 float srgbToLinear(float v);
 float linearToSrgb(float v);
 // Indicative preview only: assumes LED emitted light is proportional to PWM.
 Color estimateLedSrgb(Color pwm);
+Color estimateLedSrgb(Color pwm, const Config& config); // Accounts for the LED profile.
 float smoothingAlpha(float dtMs, float tauMs);
 void smooth(std::span<Color> state, std::span<const Color> target, float alpha);
 class NaturalContrast {
