@@ -3,6 +3,40 @@
 Chaque version est décrite en français puis en anglais.
 Each version is described in French, then in English.
 
+## 0.10.2 — 2026-10-28
+
+### Français
+
+**Interface sans scintillement**
+- Les textes mis à jour en direct (suivi de la capture, FPS, état) ne clignotent plus. Un texte identique n'est plus réécrit, et un texte modifié passe par le dessin en mémoire tampon au lieu d'être effacé puis réécrit directement à l'écran.
+- L'aperçu des couleurs, redessiné 10 fois par seconde, est composé en mémoire puis copié en une seule fois.
+- Le fond animé est désactivé par défaut : il redessinait toute la fenêtre 8 fois par seconde. Il reste disponible dans Aide > « Animer le fond Nebula ».
+
+**Textes ajustés à leurs cadres**
+- Les chiffres du haut du tableau de bord ne sont plus coupés (le « g » de « images/s »).
+- « Ton profil » tient en 8 lignes courtes et affiche aussi la vibrance, la couleur dominante, le type de LED et les gains RGB.
+- « Suivi de la capture » affiche ses 4 lignes en entier. Les messages ont retrouvé leurs accents.
+- Textes agrandis dans les fenêtres Profondeur de capture et Capture et performances.
+
+**Tests**
+- Nouveau contrôle automatique : chaque texte de chaque page (barre latérale ouverte et fermée) et des 4 fenêtres de réglage est mesuré avec sa police, avec les messages les plus longs possibles. Tout dépassement fait échouer le test.
+
+### English
+
+**Flicker-free interface**
+- Live texts (capture status, FPS, state) no longer flicker. An unchanged text is not rewritten, and a changed one goes through buffered painting instead of being erased and redrawn directly on screen.
+- The color preview, repainted 10 times per second, is composed off screen and copied in one step.
+- The animated background is off by default: it repainted the whole window 8 times per second. It is still available under Aide (Help) > "Animer le fond Nebula".
+
+**Texts fitted to their boxes**
+- The large figures at the top of the dashboard are no longer clipped (the "g" of "images/s").
+- "Ton profil" (your profile) fits in 8 short lines and now also shows vibrance, dominant color, LED type and RGB gains.
+- "Suivi de la capture" (capture status) shows its 4 lines in full. Messages have their accents back.
+- Larger text boxes in the capture depth and capture/performance windows.
+
+**Tests**
+- New automatic check: every text of every page (sidebar open and closed) and of the 4 settings windows is measured with its font, using the longest possible messages. Any overflow fails the test.
+
 ## 0.10.1 — 2026-10-28
 
 ### Français
