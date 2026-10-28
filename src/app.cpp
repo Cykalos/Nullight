@@ -6,6 +6,8 @@
 #include "version.h"
 #include "overlay.h"
 #include "telemetry.h"
+#include "markers.h"
+#include "image.h"
 #include <shellapi.h>
 #include <windows.h>
 #include <commctrl.h>
@@ -199,8 +201,9 @@ nl::Config extraSettings;
 bool hasConfig=false;
 HWND patternWindow=nullptr;
 // In-game tracking page, overlay and notification area.
-HWND overlayToggle=nullptr,overlayMonitorControl=nullptr,overlayCornerControl=nullptr,elevateButton=nullptr,trayToggle=nullptr,telemetryText=nullptr,overlayState=nullptr;
+HWND overlayToggle=nullptr,overlayMonitorControl=nullptr,overlayCornerControl=nullptr,elevateButton=nullptr,trayToggle=nullptr,telemetryText=nullptr,overlayState=nullptr,ringToggle=nullptr;
 nl::Overlay overlay;
+nl::ScreenMarkers screenMarkers; // LED zone outline and LED color ring on the captured screen.
 bool interfaceReady=false;
 std::vector<nl::Screen> screenList;
 struct Field { const wchar_t* key; const wchar_t* label; const wchar_t* initial; HWND control=nullptr; };
@@ -466,6 +469,30 @@ void applyOverlay(){
     overlay.show(r,corner,inset,[]{return telemetry.lines();});
     updateOverlayState();
 }
+RECT capturedMonitor(){
+    const auto& c=hasConfig?activeConfig:extraSettings;
+    if(size_t(c.monitor)<screenList.size())return screenList[size_t(c.monitor)].desc.DesktopCoordinates;
+    return {0,0,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN)};
+}
+// Colors the LEDs currently emit (estimated), physical order, for the on-screen ring.
+nl::ScreenMarkers::Ring liveRing(){
+    nl::ScreenMarkers::Ring ring;if(!hasConfig)return ring;
+    ring.points=nl::physicalPositions(activeConfig);
+    const auto s=engine.snapshot();
+    if(!engine.running()||s.colors.size()!=size_t(activeConfig.count())){ring.colors.assign(ring.points.size(),RGB(40,40,40));return ring;}
+    auto c=activeConfig;c.order="RGB";
+    if(activeMode!=0){c.contrastStrength=0;c.whiteCompensation=0;c.ledProfile=0;c.vibrance=0;}
+    const auto bytes=nl::encode(s.colors,c);ring.colors.resize(bytes.size()/3);
+    for(size_t i=0;i<ring.colors.size();++i){const auto e=nl::estimateLedSrgb({bytes[i*3]/255.f,bytes[i*3+1]/255.f,bytes[i*3+2]/255.f},c);ring.colors[i]=RGB(int(e.r*255+.5f),int(e.g*255+.5f),int(e.b*255+.5f));}
+    return ring;
+}
+void applyRing(){
+    if(!checked(ringToggle)){screenMarkers.hideRing();return;}
+    if(!screenMarkers.showRing(capturedMonitor(),liveRing)){
+        SendMessageW(ringToggle,BM_SETCHECK,BST_UNCHECKED,0);
+        throw std::runtime_error("Les pastilles demandent Windows 10 version 2004 ou plus recent : sans exclusion de la capture, elles changeraient la couleur des LED.");
+    }
+}
 void addTrayIcon(HWND hwnd){
     NOTIFYICONDATAW data{};data.cbSize=sizeof(data);data.hWnd=hwnd;data.uID=1;data.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP;data.uCallbackMessage=trayMessage;
     data.hIcon=reinterpret_cast<HICON>(GetClassLongPtrW(hwnd,GCLP_HICON));wcscpy_s(data.szTip,L"Nullight");
@@ -502,6 +529,7 @@ void showTrayMenu(HWND hwnd){
     AppendMenuW(menu,MF_STRING|(engine.running()?MF_GRAYED:0),302,L"Démarrer l'Ambilight");
     AppendMenuW(menu,MF_STRING|(engine.running()?0:MF_GRAYED),303,L"Arrêter et éteindre");
     AppendMenuW(menu,MF_STRING|(checked(overlayToggle)?MF_CHECKED:0),304,L"Overlay FPS en jeu");
+    AppendMenuW(menu,MF_STRING|(checked(ringToggle)?MF_CHECKED:0),306,L"Pastilles LED à l'écran");
     AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
     AppendMenuW(menu,MF_STRING,305,L"Quitter Nullight");
     POINT cursor{};GetCursorPos(&cursor);SetForegroundWindow(hwnd);
@@ -513,6 +541,7 @@ void showTrayMenu(HWND hwnd){
     case 303:SendMessageW(hwnd,WM_COMMAND,MAKEWPARAM(102,BN_CLICKED),0);break;
     case 304:SendMessageW(overlayToggle,BM_SETCHECK,checked(overlayToggle)?BST_UNCHECKED:BST_CHECKED,0);saveOverlaySettings();applyOverlay();break;
     case 305:DestroyWindow(hwnd);break;
+    case 306:SendMessageW(ringToggle,BM_SETCHECK,checked(ringToggle)?BST_UNCHECKED:BST_CHECKED,0);applyRing();break;
     default:break;
     }
 }
@@ -597,7 +626,7 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         case WM_ACTIVATE:syncVisualTimers(hwnd,LOWORD(wp)!=WA_INACTIVE&&!IsIconic(hwnd));break;
         case WM_SIZE:case WM_SHOWWINDOW:syncVisualTimers(hwnd,nl::ui::foregroundVisible(hwnd));break;
         case WM_CLOSE:if(checked(trayToggle)){hideToTray(hwnd);return 0;}break;
-        case WM_DISPLAYCHANGE:if(interfaceReady){refreshScreens();applyOverlay();}break;
+        case WM_DISPLAYCHANGE:if(interfaceReady){refreshScreens();applyOverlay();screenMarkers.hideZone();if(screenMarkers.ringVisible()){screenMarkers.hideRing();applyRing();}}break;
         case WM_COMMAND:
             if(LOWORD(wp)==112&&HIWORD(wp)==BN_CLICKED){nl::ui::setMotionEnabled(SendMessageW(reinterpret_cast<HWND>(lp),BM_GETCHECK,0,0)==BST_CHECKED);WritePrivateProfileStringW(L"Nullight",L"animatedTheme",nl::ui::motionEnabled()?L"1":L"0",iniPath().c_str());return 0;}
             if(LOWORD(wp)==111&&HIWORD(wp)==BN_CLICKED){bool on=SendMessageW(previewTransitions,BM_GETCHECK,0,0)==BST_CHECKED;SetWindowTextW(previewAfterLabel,on?L"En transition":L"Après réglages");SetWindowTextW(previewDetail,on?L"Transitions visibles : les deux lignes peuvent différer dans le temps.":L"Même image sur les deux lignes · clique une case pour voir sa LED.");RECT r=contentRect({405,295,812,398});InvalidateRect(hwnd,&r,FALSE);return 0;}
@@ -605,6 +634,7 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             if((LOWORD(wp)==120&&HIWORD(wp)==BN_CLICKED)||((LOWORD(wp)==121||LOWORD(wp)==122)&&HIWORD(wp)==CBN_SELCHANGE)){if(interfaceReady){saveOverlaySettings();applyOverlay();}return 0;}
             if(LOWORD(wp)==123&&HIWORD(wp)==BN_CLICKED){relaunchElevated(hwnd);return 0;}
             if(LOWORD(wp)==124&&HIWORD(wp)==BN_CLICKED){if(interfaceReady)saveOverlaySettings();return 0;}
+            if(LOWORD(wp)==125&&HIWORD(wp)==BN_CLICKED){applyRing();return 0;}
             if(HIWORD(wp)==BN_CLICKED)switch(LOWORD(wp)) {
                 case 101: {auto c=readConfig();saveSettings();engine.start(c,selection(modeControl));activeMode=selection(modeControl);activeConfig=c;hasConfig=true;refreshSummary();showPage(0);return 0;}
                 case 102: {engine.stop();SetWindowTextW(statusWindow,engine.snapshot().output.c_str());refreshSummary();InvalidateRect(hwnd,nullptr,FALSE);return 0;}
@@ -628,7 +658,10 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
                 size_t zone=size_t((x-405)*activeConfig.count()/407);int edge=0;size_t local=zone;auto walk=nl::screenWalk(activeConfig);int counts[]{int(walk[0].size()),int(walk[1].size()),int(walk[2].size()),int(walk[3].size())};
                 while(edge<3&&local>=size_t(counts[edge])){local-=size_t(counts[edge]);++edge;}
                 const wchar_t* sides[]{L"Haut",L"Droite",L"Bas",L"Gauche"};
-                auto detail=std::wstring(sides[edge])+L" • LED physique "+std::to_wstring(walk[edge][local]+1)+L" • même zone sur les deux lignes";
+                const size_t led=walk[edge][local];
+                // Outline on the real screen the part of the image this LED reads, for 4 s.
+                const bool shown=screenMarkers.showZone(capturedMonitor(),nl::physicalZones(activeConfig)[led],int(led)+1,4);
+                auto detail=std::wstring(sides[edge])+L" • LED physique "+std::to_wstring(led+1)+(shown?L" • sa zone est encadrée sur l'écran":L" • même zone sur les deux lignes");
                 SetWindowTextW(previewDetail,detail.c_str());return 0;
             }break;
         }
@@ -661,7 +694,7 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             if(backdrop&&backdropPage==page&&page==0&&ps.rcPaint.left>=contentX(405)&&ps.rcPaint.top>=295&&ps.rcPaint.right<=contentX(812)&&ps.rcPaint.bottom<=398){auto mem=CreateCompatibleDC(dc);auto old=SelectObject(mem,backdrop);BitBlt(dc,contentX(405),295,contentX(812)-contentX(405),103,mem,contentX(405),295,SRCCOPY);SelectObject(mem,old);DeleteDC(mem);paintColorStrip(dc);EndPaint(hwnd,&ps);return 0;}
             nl::ui::bufferedPaint(hwnd,dc,renderMainFrame);EndPaint(hwnd,&ps);return 0;
         }
-        case WM_DESTROY:overlay.hide();telemetry.monitor.stop();removeTrayIcon(hwnd);engine.stop();KillTimer(hwnd,1);KillTimer(hwnd,2);KillTimer(hwnd,3);nl::ui::releaseSurface(hwnd);DeleteObject(font);DeleteObject(titleFont);if(backdrop)DeleteObject(backdrop);if(backdropDC)DeleteDC(backdropDC);PostQuitMessage(0);return 0;
+        case WM_DESTROY:screenMarkers.hideZone();screenMarkers.hideRing();overlay.hide();telemetry.monitor.stop();removeTrayIcon(hwnd);engine.stop();KillTimer(hwnd,1);KillTimer(hwnd,2);KillTimer(hwnd,3);nl::ui::releaseSurface(hwnd);DeleteObject(font);DeleteObject(titleFont);if(backdrop)DeleteObject(backdrop);if(backdropDC)DeleteDC(backdropDC);PostQuitMessage(0);return 0;
         }
     }catch(const std::exception& e){
         const auto errorText=wide(e.what());
@@ -726,8 +759,38 @@ int testOverlay(HINSTANCE instance){
     panel.hide();
     return shown&&clickThrough&&inside&&!panel.visible()?0:1;
 }
+// Test: picture loading through WIC, the LED zone outline and the LED ring windows.
+int testPreviewTools(HINSTANCE instance){
+    std::ofstream log(directory()/L"preview-test.txt");int failures=0;
+    // 3 x 2 BMP, 24-bit, bottom-up rows padded to 4 bytes.
+    const uint32_t expected[6]{0xFF0000,0x00FF00,0x0000FF,0x808080,0xFFFF00,0x102030};
+    std::vector<uint8_t> bmp(54+2*12,0);auto put=[&](size_t at,uint32_t v,int n){for(int i=0;i<n;++i)bmp[at+i]=uint8_t(v>>(8*i));};
+    bmp[0]='B';bmp[1]='M';put(2,uint32_t(bmp.size()),4);put(10,54,4);put(14,40,4);put(18,3,4);put(22,2,4);put(26,1,2);put(28,24,2);put(34,24,4);
+    for(int y=0;y<2;++y)for(int x=0;x<3;++x){const uint32_t p=expected[(1-y)*3+x];const size_t at=54+size_t(y)*12+size_t(x)*3;bmp[at]=uint8_t(p);bmp[at+1]=uint8_t(p>>8);bmp[at+2]=uint8_t(p>>16);}
+    const auto file=std::filesystem::temp_directory_path()/L"nullight-preview-test.bmp";
+    {std::ofstream out(file,std::ios::binary);out.write(reinterpret_cast<const char*>(bmp.data()),std::streamsize(bmp.size()));}
+    try{
+        const auto image=nl::loadReferenceImage(file.wstring());bool same=image.width==3&&image.height==2;
+        for(int i=0;same&&i<6;++i)same=image.pixels[size_t(i)]==expected[i];
+        log<<"Picture load "<<(same?"ok":"wrong pixels")<<"; ";if(!same)++failures;
+    }catch(const std::exception& e){log<<"Picture load failed: "<<e.what()<<"; ";++failures;}
+    std::filesystem::remove(file);
+    nl::ui::initialize();nl::ScreenMarkers::registerClass(instance);nl::ScreenMarkers guides;
+    const RECT screen{0,0,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN)};
+    nl::Config frame;frame.top=27;frame.right=17;frame.bottom=25;frame.left=17;
+    const bool zone=guides.showZone(screen,nl::physicalZones(frame)[5],6,0);
+    const bool ring=guides.showRing(screen,[&]{nl::ScreenMarkers::Ring r;r.points=nl::physicalPositions(frame);r.colors.assign(r.points.size(),RGB(255,128,0));return r;});
+    for(int i=0;i<10;++i){MSG msg{};while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))DispatchMessageW(&msg);std::this_thread::sleep_for(milliseconds(20));}
+    auto excluded=[](HWND w){DWORD a=0;return w&&GetWindowDisplayAffinity(w,&a)&&a==0x11&&(GetWindowLongPtrW(w,GWL_EXSTYLE)&WS_EX_TRANSPARENT);};
+    bool ringOk=ring;for(int side=0;side<4;++side)ringOk=ringOk&&excluded(guides.ringWindow(side));
+    RECT zoneRect{};const bool zoneOk=zone&&excluded(guides.zoneWindow())&&GetWindowRect(guides.zoneWindow(),&zoneRect)&&zoneRect.right>zoneRect.left;
+    log<<"zone outline "<<(zoneOk?"ok":"missing")<<" ("<<(zoneRect.right-zoneRect.left)<<"x"<<(zoneRect.bottom-zoneRect.top)<<"), LED ring "<<(ringOk?"ok, 4 strips excluded from capture":"missing")<<"\n";
+    guides.hideZone();guides.hideRing();
+    return failures==0&&zoneOk&&ringOk?0:1;
+}
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int show) {
     nl::disablePowerThrottling();
+    if(std::wstring(args)==L"--test-preview-tools")return testPreviewTools(instance);
     if(std::wstring(args)==L"--test-overlay")return testOverlay(instance);
     if(std::wstring(args)==L"--test-present")return presentForTest(instance);
     if(std::wstring(args)==L"--test-frame-monitor")return testFrameMonitor();
@@ -753,6 +816,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int show) {
     wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));wc.hIcon=LoadIconW(nullptr,IDI_APPLICATION);
     RegisterClassW(&wc);
     nl::Overlay::registerClass(instance);
+    nl::ScreenMarkers::registerClass(instance);
     const std::wstring arguments=args;
     const bool testRun=arguments.rfind(L"--test-",0)==0;
     showWindowMessage=RegisterWindowMessageW(L"NullightShowWindow");

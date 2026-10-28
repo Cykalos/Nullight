@@ -75,6 +75,37 @@ std::vector<uint8_t> layoutTestFrame(const Config& config,int selected,bool iden
     }
     return encode(colors,output);
 }
+std::vector<Color> sampleZones(const Config& config,const std::function<Color(float,float)>& srgbAt){
+    const auto zones=makeZones(config);
+    const int side=config.samples==64?8:config.samples==256?16:32,samples=side*side;
+    std::vector<Color> result(zones.size());
+    for(size_t z=0;z<zones.size();++z){
+        const auto& zone=zones[z];double r=0,g=0,b=0,weights=0;
+        for(int i=0;i<samples;++i){
+            const float u=zone.left+(zone.right-zone.left)*((i%side)+.5f)/side,v=zone.top+(zone.bottom-zone.top)*((i/side)+.5f)/side;
+            Color value=srgbAt(u,v);
+            if(config.averaging==0)value={srgbToLinear(value.r),srgbToLinear(value.g),srgbToLinear(value.b)};
+            const double weight=1+8.0*config.dominance*(std::max({value.r,value.g,value.b})-std::min({value.r,value.g,value.b}));
+            r+=value.r*weight;g+=value.g*weight;b+=value.b*weight;weights+=weight;
+        }
+        Color mean{float(r/weights),float(g/weights),float(b/weights)};
+        if(config.averaging==1)mean={srgbToLinear(mean.r),srgbToLinear(mean.g),srgbToLinear(mean.b)};
+        result[z]=mean;
+    }
+    return result;
+}
+std::vector<Color> sampleZones(const ReferenceImage& image,const Config& config){
+    if(image.width<1||image.height<1||image.pixels.size()!=size_t(image.width)*size_t(image.height))throw std::runtime_error("Image de reference invalide.");
+    return sampleZones(config,[&](float u,float v){
+        // Same pixel addressing as the GPU: floor(uv * size), clamped to the last pixel.
+        const int x=std::min(int(u*image.width),image.width-1),y=std::min(int(v*image.height),image.height-1);
+        const uint32_t p=image.pixels[size_t(y)*image.width+x];
+        return Color{((p>>16)&255)/255.f,((p>>8)&255)/255.f,(p&255)/255.f};
+    });
+}
+std::vector<uint8_t> imageTestFrame(const ReferenceImage& image,const Config& config){
+    config.validate();return encode(sampleZones(image,config),config);
+}
 void Config::validate() const {
     auto finiteRange=[](float v,float lo,float hi){return std::isfinite(v)&&v>=lo&&v<=hi;};
     if(top<0||right<0||bottom<0||left<0||top>4096||right>4096||bottom>4096||left>4096||count()<1||count()>4096)

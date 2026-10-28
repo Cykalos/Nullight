@@ -296,6 +296,25 @@ int main(int argc,char** argv){try{
         for(float vr=0;vr<=1;vr+=.1f)for(float vg=0;vg<=1;vg+=.1f)for(float vb=0;vb<=1;vb+=.1f){const auto v=nl::vibrance({vr,vg,vb},1);require(v.r>=0&&v.g>=0&&v.b>=0&&v.r<=1&&v.g<=1&&v.b<=1,"vibrance stays in gamut");}
         const auto round=nl::linearFromOklab(nl::oklabFromLinear(sky));require(near(round.r,sky.r,1e-4f)&&near(round.g,sky.g,1e-4f)&&near(round.b,sky.b,1e-4f),"OKLab round trip");
     }
+    {
+        // Picture preview: CPU twin of the GPU reducer.
+        nl::ReferenceImage flat{4,2,std::vector<uint32_t>(8,0x80C040)};
+        nl::Config frame;frame.top=3;frame.right=2;frame.bottom=3;frame.left=2;
+        for(auto zone:nl::sampleZones(flat,frame))require(near(zone.r,nl::srgbToLinear(128/255.f))&&near(zone.g,nl::srgbToLinear(192/255.f))&&near(zone.b,nl::srgbToLinear(64/255.f)),"uniform picture gives its color to every zone");
+        frame.averaging=1;for(auto zone:nl::sampleZones(flat,frame))require(near(zone.g,nl::srgbToLinear(192/255.f)),"visual averaging of a uniform picture");
+        // Same half grey / half red case as the GPU test, same expected weighting.
+        nl::ReferenceImage neon{96,64,std::vector<uint32_t>(96*64)};
+        for(int y=0;y<64;++y)for(int x=0;x<96;++x)neon.pixels[size_t(y)*96+x]=x>=48?0xFF0000u:0x808080u;
+        for(float dominance:{0.f,.5f,1.f}){
+            nl::Config one;one.top=1;one.right=one.bottom=one.left=0;one.customZones={{0,0,1,1}};one.dominance=dominance;
+            const auto zone=nl::sampleZones(neon,one)[0];const float grey=nl::srgbToLinear(128/255.f),wNeon=1+8*dominance;
+            require(near(zone.r,(grey+wNeon)/(1+wNeon),1e-4f)&&near(zone.g,grey/(1+wNeon),1e-4f),"CPU twin matches the GPU dominant color reference");
+        }
+        nl::Config led;led.top=1;led.right=led.bottom=led.left=0;led.customZones={{0,0,1,1}};led.brightness=1;led.black=0;
+        auto plainFrame=nl::imageTestFrame(flat,led);led.ledProfile=1;auto ledFrame=nl::imageTestFrame(flat,led);
+        require(plainFrame.size()==3&&ledFrame!=plainFrame,"picture test frame uses the full color pipeline");
+        rejects([]{nl::sampleZones(nl::ReferenceImage{2,2,{1,2,3}},nl::Config{});},"inconsistent picture rejected");
+    }
     constexpr int iterations=20000;size_t consumed=0;
     const auto begin=std::chrono::steady_clock::now();
     for(int i=0;i<iterations;++i){nl::smooth(state,colors,.3f);auto bytes=nl::encode(state,c);auto packets=nl::ddpPackets(bytes,1);consumed+=packets[0][10];}

@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <vector>
@@ -56,6 +57,16 @@ void writeZones(const std::wstring& file,std::span<const Zone> zones);
 // Calibration reference is expressed in displayed sRGB, not device PWM.
 Color referenceColor(float x,float y,int style);
 std::vector<uint8_t> layoutTestFrame(const Config& config,int selected,bool identify,int style);
+// A picture used to preview the LEDs: sRGB pixels 0x00RRGGBB, rows top to bottom.
+struct ReferenceImage { int width = 0, height = 0; std::vector<uint32_t> pixels; };
+// CPU twin of the GPU reducer: same sample grid, averaging mode and dominant-color
+// weighting, so a picture gives the colors the capture would give. Canonical zone
+// order, linear light. srgbAt receives display coordinates (0..1) and returns sRGB.
+std::vector<Color> sampleZones(const Config& config, const std::function<Color(float,float)>& srgbAt);
+std::vector<Color> sampleZones(const ReferenceImage& image, const Config& config);
+// LED bytes for a picture with every color setting (LED profile, vibrance,
+// brightness...), exactly as the capture would send them. Physical order.
+std::vector<uint8_t> imageTestFrame(const ReferenceImage& image, const Config& config);
 void setPhysicalZone(Config& config,int physicalLed,Zone zone);
 std::vector<LedPoint> physicalPositions(const Config& config);
 std::array<std::vector<size_t>,4> screenWalk(const Config& config);

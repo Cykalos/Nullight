@@ -2,6 +2,9 @@
 #include "ui.h"
 #include "capture.h"
 #include "calibration.h"
+#include "image.h"
+#include "markers.h"
+#include <memory>
 #include <commdlg.h>
 #include <commctrl.h>
 #include <algorithm>
@@ -25,7 +28,12 @@ struct Editor {
     int selected=0;
     std::wstring profiles;
     HWND details=nullptr,background=nullptr,testStatus=nullptr,testButton=nullptr,drawButton=nullptr,identifyControl=nullptr;
-    HWND patternButtons[3]{};
+    HWND patternButtons[4]{};
+    HWND zoneToggle=nullptr,ringToggle=nullptr;
+    std::shared_ptr<const ReferenceImage> image; // Style 3: picture chosen by the user.
+    ScreenMarkers markers;
+    ScreenMarkers::Ring predicted; // Color each LED would emit, physical order.
+    RECT monitorRect{};
     LayoutOutput testOutput;
     bool testing=false,drawing=false,dragging=false,draggingLed=false;
     HWND jumpLed=nullptr;
@@ -34,13 +42,43 @@ struct Editor {
     std::vector<uint32_t> referencePixels;
     static LRESULT CALLBACK backgroundProc(HWND,UINT,WPARAM,LPARAM);
     void paintReference(HDC dc,RECT rect){
+        if(referenceStyle==3&&image){
+            BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=image->width;info.bmiHeader.biHeight=-image->height;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
+            SetStretchBltMode(dc,HALFTONE);SetBrushOrgEx(dc,0,0,nullptr);
+            StretchDIBits(dc,rect.left,rect.top,rect.right-rect.left,rect.bottom-rect.top,0,0,image->width,image->height,image->pixels.data(),&info,DIB_RGB_COLORS,SRCCOPY);return;
+        }
         if(cachedStyle!=referenceStyle){referencePixels.resize(320*180);for(int y=0;y<180;++y)for(int x=0;x<320;++x){auto c=referenceColor((x+.5f)/320,(y+.5f)/180,referenceStyle);referencePixels[y*320+x]=(uint32_t(c.r*255+.5f)<<16)|(uint32_t(c.g*255+.5f)<<8)|uint32_t(c.b*255+.5f);}cachedStyle=referenceStyle;}
         BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=320;info.bmiHeader.biHeight=-180;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
         SetStretchBltMode(dc,COLORONCOLOR);StretchDIBits(dc,rect.left,rect.top,rect.right-rect.left,rect.bottom-rect.top,0,0,320,180,referencePixels.data(),&info,DIB_RGB_COLORS,SRCCOPY);
     }
+    // Colors the strip would emit for the current background and every color setting.
+    void predict(){
+        auto preview=config;preview.order="RGB";
+        const int style=std::min(referenceStyle,2);
+        const auto zones=referenceStyle==3&&image?sampleZones(*image,preview):sampleZones(preview,[style](float u,float v){return referenceColor(u,v,style);});
+        const auto bytes=encode(zones,preview);
+        predicted.points=physicalPositions(config);predicted.colors.resize(bytes.size()/3);
+        for(size_t i=0;i<predicted.colors.size();++i){
+            const auto c=estimateLedSrgb({bytes[i*3]/255.f,bytes[i*3+1]/255.f,bytes[i*3+2]/255.f},preview);
+            predicted.colors[i]=RGB(int(c.r*255+.5f),int(c.g*255+.5f),int(c.b*255+.5f));
+        }
+    }
+    void updateMarkers(){
+        if(!zoneToggle)return;
+        if(SendMessageW(zoneToggle,BM_GETCHECK,0,0)==BST_CHECKED){
+            if(!markers.showZone(monitorRect,physicalZones(config)[size_t(selected)],selected+1)){SendMessageW(zoneToggle,BM_SETCHECK,BST_UNCHECKED,0);throw std::runtime_error("Afficher la zone sur l'ecran demande Windows 10 version 2004 ou plus recent (exclusion de la capture).");}
+        }else markers.hideZone();
+        if(SendMessageW(ringToggle,BM_GETCHECK,0,0)==BST_CHECKED){
+            if(!markers.ringVisible()&&!markers.showRing(monitorRect,[this]{return predicted;})){SendMessageW(ringToggle,BM_SETCHECK,BST_UNCHECKED,0);throw std::runtime_error("Les pastilles demandent Windows 10 version 2004 ou plus recent (exclusion de la capture).");}
+            markers.refreshRing();
+        }else markers.hideRing();
+    }
     void updateLive(){
-        if(testing)testOutput.update(config,selected,SendMessageW(identifyControl,BM_GETCHECK,0,0)==BST_CHECKED,referenceStyle);
+        if(color||performance||depth)return;
+        predict();
+        if(testing)testOutput.update(config,selected,SendMessageW(identifyControl,BM_GETCHECK,0,0)==BST_CHECKED,referenceStyle,image);
         if(background)InvalidateRect(background,nullptr,FALSE);
+        updateMarkers();
     }
     void toggleBackground(){
         if(background){DestroyWindow(background);background=nullptr;return;}
@@ -193,9 +231,16 @@ struct Editor {
         drawButton=add(L"BUTTON",L"Dessiner la zone à la souris",380,642,290,35,32,WS_TABSTOP);
         add(L"BUTTON",L"Utiliser les valeurs saisies",685,642,295,35,16,WS_TABSTOP);
         add(L"BUTTON",L"Afficher / masquer le fond écran",20,642,330,35,33,WS_TABSTOP);
-        const wchar_t* backgrounds[]{L"4 couleurs",L"Dégradé de teintes",L"Noir → gris"};
-        for(int i=0;i<3;++i){patternButtons[i]=add(L"BUTTON",backgrounds[i],380+i*200,696,190,35,38+i,WS_TABSTOP);ui::style(patternButtons[i],i==0?2:0);ui::tooltip(patternButtons[i],L"Choisit le fond d'exemple dans l'image et en plein écran. Le test utilise ce fond simulé, pas le jeu ni la fenêtre de réglage. Les couleurs changent sans rouvrir le port.");}
-        identifyControl=add(L"BUTTON",L"Repérer : une seule LED blanche",380,741,380,26,34,BS_AUTOCHECKBOX|WS_TABSTOP);SendMessageW(identifyControl,BM_SETCHECK,BST_CHECKED,0);
+        const wchar_t* backgrounds[]{L"4 couleurs",L"Dégradé",L"Noir → gris",L"Image…"};
+        for(int i=0;i<4;++i){patternButtons[i]=add(L"BUTTON",backgrounds[i],380+i*150,696,142,35,i<3?38+i:41,WS_TABSTOP);ui::style(patternButtons[i],i==0?2:0);ui::tooltip(patternButtons[i],i<3?L"Choisit le fond d'exemple dans l'image et en plein écran. Le test utilise ce fond simulé, pas le jeu ni la fenêtre de réglage. Les couleurs changent sans rouvrir le port.":L"Charge ta propre image (capture de jeu, photo, PNG ou JPEG). Chaque pastille prend la couleur que sa LED afficherait avec tous tes réglages, et Tester les LED l'envoie au ruban comme en capture. Pour un résultat exact, utilise une capture d'écran à la résolution de ton écran.");}
+        identifyControl=add(L"BUTTON",L"Repérer (LED blanche)",380,741,200,26,34,BS_AUTOCHECKBOX|WS_TABSTOP);SendMessageW(identifyControl,BM_SETCHECK,BST_CHECKED,0);
+        ui::tooltip(identifyControl,L"Coché : pendant le test, seule la LED sélectionnée s'allume en blanc pour la retrouver sur le ruban. Décoché : les LED reçoivent les couleurs du fond ou de ton image.");
+        zoneToggle=add(L"BUTTON",L"Zone sur l'écran",590,741,180,26,45,BS_AUTOCHECKBOX|WS_TABSTOP);
+        ui::tooltip(zoneToggle,L"Encadre directement sur ton écran la partie de l'image que lit la LED sélectionnée, avec son numéro. Le cadre est invisible pour la capture : il ne change pas les LED.");
+        ringToggle=add(L"BUTTON",L"Pastilles à l'écran",780,741,200,26,46,BS_AUTOCHECKBOX|WS_TABSTOP);
+        ui::tooltip(ringToggle,L"Affiche une pastille par LED le long des bords de ton écran, dans la couleur que la LED émettrait. Combine-la avec « Afficher le fond écran » pour comparer image et LED d'un coup d'œil. Invisible pour la capture.");
+        ScreenMarkers::registerClass(GetModuleHandleW(nullptr));
+        {auto monitors=screens();if(size_t(config.monitor)<monitors.size())monitorRect=monitors[config.monitor].desc.DesktopCoordinates;else monitorRect={0,0,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN)};}
         testButton=add(L"BUTTON",L"Tester les LED",20,696,330,35,35,WS_TABSTOP);
         ui::tooltip(testButton,L"Ouvre le contrôleur pour tester cette disposition sans enregistrer. Si Repérer est coché, seule la LED sélectionnée est blanche ; sinon les LED reçoivent les couleurs du fond simulé. Intensité plafonnée à 35 %. Arrêter le test envoie le noir.");
         jumpLed=add(L"EDIT",L"1",690,528,62,26,0,ES_NUMBER|WS_BORDER|WS_TABSTOP);ui::tooltip(jumpLed,L"Numéro physique à sélectionner, entre 1 et le total du ruban. Clique Aller pour le retrouver, même si plusieurs numéros se superposent.");
@@ -212,10 +257,17 @@ struct Editor {
         RECT screen{400,105,960,445};paintReference(dc,screen);
         SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(255,255,255));
         auto captionFont=CreateFontW(-12,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");auto oldFont=SelectObject(dc,captionFont);
+        // Each marker is filled with the color its LED would emit; the frame tells
+        // the selection (orange), LED 1 (red) and LED 2 (green).
         auto draw=[&](size_t i){
             RECT r=markerRect(points[i]);
-            auto brush=CreateSolidBrush(int(i)==selected?RGB(180,100,20):i==0?RGB(190,35,45):i==1?RGB(20,160,60):RGB(30,90,145));
-            FillRect(dc,&r,brush);DeleteObject(brush);FrameRect(dc,&r,GetSysColorBrush(COLOR_WINDOWTEXT));
+            const COLORREF fill=i<predicted.colors.size()?predicted.colors[i]:RGB(30,90,145);
+            auto brush=CreateSolidBrush(fill);FillRect(dc,&r,brush);DeleteObject(brush);
+            const COLORREF frame=int(i)==selected?RGB(255,150,30):i==0?RGB(230,40,50):i==1?RGB(40,200,80):RGB(10,12,20);
+            auto pen=CreatePen(PS_INSIDEFRAME,int(i)==selected||i<2?3:1,frame);auto oldPen=SelectObject(dc,pen);auto oldBrush=SelectObject(dc,GetStockObject(NULL_BRUSH));
+            Rectangle(dc,r.left,r.top,r.right,r.bottom);SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(pen);
+            const float luminance=(.2126f*GetRValue(fill)+.7152f*GetGValue(fill)+.0722f*GetBValue(fill))/255;
+            SetTextColor(dc,luminance>.5f?RGB(0,0,0):RGB(255,255,255));
             if(zones.size()<=150){auto label=std::to_wstring(i+1);DrawTextW(dc,label.c_str(),-1,&r,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
         };
         SelectObject(dc,font);
@@ -233,7 +285,18 @@ struct Editor {
     }
     void command(int id){
         if(id==44){int number=integer(jumpLed);if(number<1||number>config.count())throw std::runtime_error("Choisissez un numero entre 1 et le total des LED.");selected=number-1;showSelected();return;}
-        if(id>=38&&id<=40){referenceStyle=id-38;for(int i=0;i<3;++i){ui::style(patternButtons[i],i==referenceStyle?2:0);InvalidateRect(patternButtons[i],nullptr,FALSE);}showSelected();return;}
+        if((id>=38&&id<=40)||id==41){
+            if(id==41){
+                wchar_t file[32768]{};OPENFILENAMEW dialog{sizeof(dialog)};dialog.hwndOwner=window;dialog.lpstrFile=file;dialog.nMaxFile=32768;
+                dialog.lpstrFilter=L"Images (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.jxr)\0*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.jxr\0Tous les fichiers\0*.*\0";
+                dialog.Flags=OFN_NOCHANGEDIR|OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;
+                if(!GetOpenFileNameW(&dialog))return;
+                image=std::make_shared<const ReferenceImage>(loadReferenceImage(file));
+                SetWindowTextW(patternButtons[3],(L"Image : "+std::filesystem::path(file).stem().wstring()).c_str());ui::tooltip(patternButtons[3],std::wstring(L"Image chargée : ")+file+L"\nClique pour en choisir une autre.");
+            }
+            referenceStyle=id==41?3:id-38;for(int i=0;i<4;++i){ui::style(patternButtons[i],i==referenceStyle?2:0);InvalidateRect(patternButtons[i],nullptr,FALSE);}showSelected();return;
+        }
+        if(id==45||id==46){updateMarkers();return;}
         if(performance&&(id==36||id==37)){SetWindowTextW(inputs[0],L"30");SetWindowTextW(inputs[1],L"60");SetWindowTextW(inputs[2],L"256");SetWindowTextW(inputs[3],id==36?L"25":L"90");return;}
         if(id==30||id==31){selected=(selected+config.count()+(id==30?-1:1))%config.count();showSelected();return;}
         if(id==32){drawing=!drawing;SetWindowTextW(drawButton,drawing?L"Dessin activé : glisse dans l'image":L"Dessiner la zone à la souris");ui::style(drawButton,drawing?2:0);InvalidateRect(drawButton,nullptr,FALSE);showSelected();return;}
@@ -241,7 +304,7 @@ struct Editor {
         if(id==34){updateLive();return;}
         if(id==35){
             if(testing){testOutput.stop();testing=false;SetWindowTextW(testButton,L"Tester les LED");SetWindowTextW(testStatus,L"Test arrêté. Noir envoyé si le contrôleur était accessible.");}
-            else{applyGeometry(false);testOutput.start(config,selected,SendMessageW(identifyControl,BM_GETCHECK,0,0)==BST_CHECKED,referenceStyle);testing=true;SetWindowTextW(testButton,L"Arrêter le test et éteindre");}
+            else{applyGeometry(false);testOutput.start(config,selected,SendMessageW(identifyControl,BM_GETCHECK,0,0)==BST_CHECKED,referenceStyle,image);testing=true;SetWindowTextW(testButton,L"Arrêter le test et éteindre");}
             return;
         }
         if(id==2){DestroyWindow(window);return;}
@@ -314,7 +377,7 @@ LRESULT CALLBACK editorProc(HWND window,UINT message,WPARAM wp,LPARAM lp){
         if(message==WM_TIMER&&wp==2){if(ui::animate(window)){InvalidateRect(window,nullptr,FALSE);ui::repaintChildren(window);}return 0;}
         if(message==WM_TIMER&&wp==1&&editor->testing){auto status=editor->testOutput.status();wchar_t old[1024]{};GetWindowTextW(editor->testStatus,old,1024);if(status!=old){SetWindowTextW(editor->testStatus,status.c_str());ui::tooltip(editor->testStatus,status);}return 0;}
         if(message==WM_PAINT){PAINTSTRUCT ps{};auto dc=BeginPaint(window,&ps);ui::bufferedPaint(window,dc,[](HWND h,HDC buffer){auto e=reinterpret_cast<Editor*>(GetWindowLongPtrW(h,GWLP_USERDATA));RECT r{};GetClientRect(h,&r);ui::backgroundPaint(buffer,r.right,r.bottom);ui::card(buffer,{8,8,r.right-8,r.bottom-8});e->paint(buffer);ui::publishSurface(h,buffer,r.right,r.bottom);});EndPaint(window,&ps);return 0;}
-        if(message==WM_DESTROY){KillTimer(window,1);KillTimer(window,2);ui::releaseSurface(window);editor->testOutput.stop();if(editor->background)DestroyWindow(editor->background);editor->done=true;DeleteObject(editor->font);return 0;}
+        if(message==WM_DESTROY){KillTimer(window,1);KillTimer(window,2);ui::releaseSurface(window);editor->testOutput.stop();editor->markers.hideZone();editor->markers.hideRing();if(editor->background)DestroyWindow(editor->background);editor->done=true;DeleteObject(editor->font);return 0;}
         if(message==WM_ERASEBKGND){RECT r{};GetClientRect(window,&r);auto b=CreateSolidBrush(ui::panel);FillRect(reinterpret_cast<HDC>(wp),&r,b);DeleteObject(b);return 1;}
         if(message==WM_DRAWITEM){ui::drawButton(*reinterpret_cast<DRAWITEMSTRUCT*>(lp));return TRUE;}
         if(message==WM_CTLCOLORSTATIC||message==WM_CTLCOLOREDIT||message==WM_CTLCOLORLISTBOX||message==WM_CTLCOLORBTN)return ui::color(message,wp,lp);
