@@ -146,7 +146,10 @@ void createInterface(){
     label(L"Clic sur l'icône près de l'horloge pour rouvrir, clic droit pour quitter.",256,570,554,44);
     label(L"EN DIRECT",880,143,248);
     telemetryText=control(L"STATIC",L"",0,880,183,248,190);
-    overlayState=control(L"STATIC",L"",0,880,400,248,200);
+    overlayState=control(L"STATIC",L"",0,880,400,248,140);
+    ringToggle=control(L"BUTTON",L"Pastilles LED à l'écran",BS_AUTOCHECKBOX|WS_TABSTOP,880,556,248,25,125);
+    nl::ui::tooltip(ringToggle,L"Affiche une pastille par LED le long des bords de l'écran capturé, dans la couleur qu'elle émet en ce moment. Invisible pour la capture : les LED ne la voient pas. Outil de réglage, à couper pour jouer.");
+    label(L"Clique une case de l'aperçu du tableau de bord pour voir sa zone sur l'écran.",880,588,248,48);
     buildingPage=5;
     label(L"01   INSTALLER LE RUBAN",258,147,400);
     label(L"Dans Installation, choisis la connexion, le port et le débit attendus par ton contrôleur. Configure ensuite la disposition. Le cadre est toujours représenté avec l'écran vu de face.\n\nUtilise les mires rouge, verte et bleue pour vérifier l'ordre RGB, puis les repères LED 1 / LED 2 pour le départ et le sens.",258,191,425,145);
