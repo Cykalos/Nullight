@@ -3,6 +3,24 @@
 Chaque version est décrite en français puis en anglais.
 Each version is described in French, then in English.
 
+## 0.10.1 — 2026-10-28
+
+### Français
+
+**Correction**
+- La vibrance ne bleuit et ne verdit plus les gris. Elle renforçait aussi les gris très légèrement teintés (ciel couvert, brouillard) : un gris à peine bleuté voyait sa couleur augmenter d'environ 55 % et devenait bleu sur le ruban. Elle s'applique maintenant à partir des couleurs pastel (chroma OKLab de 0,02 à 0,06 en transition). Les gris restent neutres, et un ciel de coucher de soleil est renforcé comme avant.
+
+**Tests**
+- Un gris de ciel couvert (sRGB 150, 155, 165) garde sa chroma à moins de 1 % près.
+
+### English
+
+**Fix**
+- Vibrance no longer turns greys blue or green. It also boosted slightly tinted greys (overcast sky, fog): a barely bluish grey gained about 55% chroma and turned blue on the strip. It now starts at pastel colors (OKLab chroma 0.02 to 0.06 as a transition). Greys stay neutral, and a sunset sky is boosted as before.
+
+**Tests**
+- An overcast-sky grey (sRGB 150, 155, 165) keeps its chroma within 1%.
+
 ## 0.10.0 — 2026-10-28
 
 ### Français
