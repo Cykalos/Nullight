@@ -89,8 +89,8 @@ Color ledDriveToScreen(Color drive, const Config& config);
 // OKLab (Ottosson 2020) from/to linear sRGB.
 Color oklabFromLinear(Color c);
 Color linearFromOklab(Color lab);
-// Vibrance: raises OKLab chroma of muted colors (up to x3 near grey, none above
-// chroma 0.25), keeps neutrals, lightness and hue, and stays inside the sRGB gamut.
+// Vibrance: raises OKLab chroma of pastel colors (none below chroma 0.02, so tinted
+// greys stay grey; none above 0.25), keeps hue and stays inside the sRGB gamut.
 Color vibrance(Color linear, float amount);
 float srgbToLinear(float v);
 float linearToSrgb(float v);

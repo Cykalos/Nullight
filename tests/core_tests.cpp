@@ -292,6 +292,10 @@ int main(int argc,char** argv){try{
         const nl::Color dusk{.3f,.18f,.08f};const auto duskAfter=lch(nl::vibrance(dusk,1)),duskBefore=lch(dusk);
         require(duskAfter[1]>duskBefore[1]*1.5f&&std::abs(duskAfter[0]-duskBefore[0])<.002f,"darker muted colors gain chroma at constant lightness");
         const auto neonBefore=lch(neon),neonAfter=lch(nl::vibrance(neon,1));require(neonAfter[1]<neonBefore[1]*1.02f,"saturated neon barely changes");
+        // Overcast sky: a grey with a slight blue tint must not turn blue.
+        const nl::Color overcast{nl::srgbToLinear(150/255.f),nl::srgbToLinear(155/255.f),nl::srgbToLinear(165/255.f)};
+        const auto overcastBefore=lch(overcast),overcastAfter=lch(nl::vibrance(overcast,1));
+        require(overcastAfter[1]<overcastBefore[1]*1.01f,"slightly tinted grey keeps its chroma");
         const auto g2=nl::vibrance(grey,1);require(near(g2.r,.4f,1e-4f)&&near(g2.g,.4f,1e-4f)&&near(g2.b,.4f,1e-4f),"grey stays neutral");
         for(float vr=0;vr<=1;vr+=.1f)for(float vg=0;vg<=1;vg+=.1f)for(float vb=0;vb<=1;vb+=.1f){const auto v=nl::vibrance({vr,vg,vb},1);require(v.r>=0&&v.g>=0&&v.b>=0&&v.r<=1&&v.g<=1&&v.b<=1,"vibrance stays in gamut");}
         const auto round=nl::linearFromOklab(nl::oklabFromLinear(sky));require(near(round.r,sky.r,1e-4f)&&near(round.g,sky.g,1e-4f)&&near(round.b,sky.b,1e-4f),"OKLab round trip");

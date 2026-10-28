@@ -262,8 +262,10 @@ Color vibrance(Color c,float amount){
     if(amount<=0||!std::isfinite(c.r)||!std::isfinite(c.g)||!std::isfinite(c.b))return c;
     const auto lab=oklabFromLinear({std::max(0.f,c.r),std::max(0.f,c.g),std::max(0.f,c.b)});
     const float chroma=std::hypot(lab.g,lab.b);
-    // Neutrals (chroma below ~0.01) stay neutral; strong colors (>= 0.25) are untouched.
-    const float neutral=std::clamp((chroma-.004f)/.016f,0.f,1.f),muted=std::max(0.f,1-chroma/.25f);
+    // Greys, including slightly tinted ones (overcast sky, fog, chroma below 0.02),
+    // are left alone so their tint is not amplified; the boost fades in up to chroma
+    // 0.06 (pastels) and fades out toward strong colors (>= 0.25, untouched).
+    const float ramp=std::clamp((chroma-.02f)/.04f,0.f,1.f),neutral=ramp*ramp*(3-2*ramp),muted=std::max(0.f,1-chroma/.25f);
     const float gain=1+2*std::clamp(amount,0.f,1.f)*neutral*muted;
     if(gain<=1.0001f)return c;
     auto positive=[](Color v){return v.r>=-1e-5f&&v.g>=-1e-5f&&v.b>=-1e-5f;};
