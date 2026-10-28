@@ -88,6 +88,39 @@ LRESULT CALLBACK controlProc(HWND window,UINT message,WPARAM wp,LPARAM lp,UINT_P
 }
 }
 void initialize(){(void)resources();}
+void setText(HWND control,const std::wstring& text){
+    if(!control)return;
+    const int length=GetWindowTextLengthW(control);
+    if(length==int(text.size())){std::wstring current(size_t(length)+1,L'\0');GetWindowTextW(control,current.data(),length+1);current.resize(size_t(length));if(current==text)return;}
+    // WM_SETREDRAW TRUE also sets WS_VISIBLE: hidden controls take the plain path.
+    if(!(GetWindowLongPtrW(control,GWL_STYLE)&WS_VISIBLE)){SetWindowTextW(control,text.c_str());return;}
+    SendMessageW(control,WM_SETREDRAW,FALSE,0);SetWindowTextW(control,text.c_str());SendMessageW(control,WM_SETREDRAW,TRUE,0);
+    InvalidateRect(control,nullptr,FALSE);
+}
+std::vector<std::wstring> textOverflows(HWND parent){
+    struct Context{std::vector<std::wstring> problems;HWND parent;} context{{},parent};
+    EnumChildWindows(parent,[](HWND child,LPARAM lp)->BOOL{
+        auto& c=*reinterpret_cast<Context*>(lp);
+        if(GetParent(child)!=c.parent||!(GetWindowLongPtrW(child,GWL_STYLE)&WS_VISIBLE)||GetPropW(child,L"nlCompact"))return TRUE;
+        wchar_t cls[64]{};GetClassNameW(child,cls,64);
+        const bool isStatic=_wcsicmp(cls,L"Static")==0,isButton=_wcsicmp(cls,L"Button")==0;if(!isStatic&&!isButton)return TRUE;
+        const int length=GetWindowTextLengthW(child);if(length==0)return TRUE;
+        std::wstring text(size_t(length)+1,L'\0');GetWindowTextW(child,text.data(),length+1);text.resize(size_t(length));
+        RECT client{};GetClientRect(child,&client);
+        const auto styles=GetWindowLongPtrW(child,GWL_STYLE);const auto type=styles&BS_TYPEMASK;
+        const bool box=isButton&&(type==BS_AUTOCHECKBOX||type==BS_CHECKBOX||type==BS_AUTORADIOBUTTON||type==BS_RADIOBUTTON);
+        int available=client.right,format=DT_CALCRECT|DT_NOPREFIX;
+        if(isButton){format|=DT_SINGLELINE;available-=box?23:24;}else format|=DT_WORDBREAK;
+        auto dc=GetDC(child);auto old=SelectObject(dc,reinterpret_cast<HFONT>(SendMessageW(child,WM_GETFONT,0,0)));
+        RECT need{0,0,std::max(1,available),0};DrawTextW(dc,text.c_str(),length,&need,UINT(format));SelectObject(dc,old);ReleaseDC(child,dc);
+        if(need.right>available||need.bottom>client.bottom){
+            auto excerpt=text.substr(0,40);for(auto& ch:excerpt)if(ch==L'\n'||ch==L'\r')ch=L' ';
+            c.problems.push_back(L"#"+std::to_wstring(GetDlgCtrlID(child))+L" \""+excerpt+L"\" needs "+std::to_wstring(need.right)+L"x"+std::to_wstring(need.bottom)+L", has "+std::to_wstring(available)+L"x"+std::to_wstring(client.bottom));
+        }
+        return TRUE;
+    },reinterpret_cast<LPARAM>(&context));
+    return context.problems;
+}
 HWND setHelpTarget(HWND window){auto previous=resources().help;resources().help=window;return previous;}
 void darkTitle(HWND window){BOOL on=TRUE;DwmSetWindowAttribute(window,20,&on,sizeof(on));COLORREF c=background;DwmSetWindowAttribute(window,35,&c,sizeof(c));c=0xFFFFFFFE;DwmSetWindowAttribute(window,34,&c,sizeof(c));}
 void setBackdrop(HWND control,bool onPanel){SetPropW(control,L"nlOnPanel",reinterpret_cast<HANDLE>(INT_PTR(onPanel?1:2)));}

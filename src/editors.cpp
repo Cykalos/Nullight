@@ -115,18 +115,18 @@ struct Editor {
     void showSelected(){
         auto zones=makeZones(config);selected=std::clamp(selected,0,config.count()-1);
         const auto z=zones[zoneIndex(size_t(selected),config)];float values[]{z.left*100,z.top*100,z.right*100,z.bottom*100};
-        for(int i=0;i<4;++i)SetWindowTextW(zoneInputs[i],valueText(values[i]).c_str());
-        SetWindowTextW(summary,(L"sur "+std::to_wstring(config.count())+L" LED").c_str());if(jumpLed)SetWindowTextW(jumpLed,std::to_wstring(selected+1).c_str());
+        for(int i=0;i<4;++i)ui::setText(zoneInputs[i],valueText(values[i]).c_str());
+        ui::setText(summary,(L"sur "+std::to_wstring(config.count())+L" LED").c_str());if(jumpLed)ui::setText(jumpLed,std::to_wstring(selected+1).c_str());
         updateLive();RECT canvas{380,85,980,465};InvalidateRect(window,&canvas,FALSE);
     }
     void controlsFromConfig(){
         const float values[]{float(config.top),float(config.right),float(config.bottom),float(config.left),config.depth*100,config.verticalDepth*100};
-        for(int i=0;i<6;++i)SetWindowTextW(inputs[i],valueText(values[i]).c_str());
+        for(int i=0;i<6;++i)ui::setText(inputs[i],valueText(values[i]).c_str());
         int edge=0,start=0;int counts[]{config.top,config.right,config.bottom,config.left};
         while(edge<3&&config.offset>=start+counts[edge]){start+=counts[edge];++edge;}
         int local=config.offset-start;if(edge>=2)local=counts[edge]-1-local;
         SendMessageW(side,CB_SETCURSEL,edge,0);
-        SetWindowTextW(position,valueText(100.f*(local+.5f)/std::max(1,counts[edge])).c_str());
+        ui::setText(position,valueText(100.f*(local+.5f)/std::max(1,counts[edge])).c_str());
         SendMessageW(direction,CB_SETCURSEL,config.reverse?1:0,0);showSelected();
     }
     void applyGeometry(bool regenerate){
@@ -156,7 +156,7 @@ struct Editor {
             add(L"STATIC",L"Profondeur de capture depuis les bords vers le centre",20,18,660,30);
             field(L"Bords haut et bas (%)",config.depth*100,70);
             field(L"Bords gauche et droite (%)",config.verticalDepth*100,110);
-            add(L"STATIC",L"Diminuez ces valeurs si les couleurs sont prises trop loin du bord.\n2 % correspond a environ 22 pixels sur un ecran de 1080 pixels de haut,\net 38 pixels sur 1920 pixels de large.\n\nLe nombre, le depart, le sens et la longueur de chaque zone sont conserves.\nLes zones importees sont ajustees sans regenerer le cadre.",20,155,660,125);
+            add(L"STATIC",L"Diminuez ces valeurs si les couleurs sont prises trop loin du bord.\n2 % correspond a environ 22 pixels sur un ecran de 1080 pixels de haut,\net 38 pixels sur 1920 pixels de large.\n\nLe nombre, le départ, le sens et la longueur de chaque zone sont conservés.\nLes zones importées sont ajustées sans régénérer le cadre.",20,155,660,130);
             add(L"BUTTON",L"Bords fins : 2 %",20,290,200,32,20,WS_TABSTOP);
             add(L"BUTTON",L"Bords moyens : 5 %",235,290,200,32,21,WS_TABSTOP);
             add(L"BUTTON",L"Appliquer",20,350,155,35,1,WS_TABSTOP|BS_DEFPUSHBUTTON);
@@ -174,7 +174,7 @@ struct Editor {
             SendMessageW(averagingChoice[config.averaging],BM_SETCHECK,BST_CHECKED,0);
             add(L"BUTTON",L"Réactif en jeu",20,300,205,35,36,WS_TABSTOP);
             add(L"BUTTON",L"Transitions douces",240,300,230,35,37,WS_TABSTOP);
-            add(L"STATIC",L"Réactif : suit plus vite les changements (lissage 25 ms).\nDoux : transitions plus lentes et progressives (lissage 90 ms).\nCes boutons demandent 30 captures/s, 60 sorties/s et 256 points par LED.\nLe débit USB peut limiter la fréquence réelle. Les couleurs ne sont pas modifiées.",20,350,660,82);
+            add(L"STATIC",L"Réactif : suit plus vite les changements (lissage 25 ms).\nDoux : transitions plus lentes et progressives (lissage 90 ms).\nCes boutons demandent 30 captures/s, 60 sorties/s et 256 points par LED.\nLe débit USB peut limiter la fréquence réelle. Les couleurs ne sont pas modifiées.",20,350,660,90);
             add(L"BUTTON",L"Appliquer",20,455,155,35,1,WS_TABSTOP|BS_DEFPUSHBUTTON);
             add(L"BUTTON",L"Annuler",190,455,155,35,2,WS_TABSTOP);return;
         }
@@ -292,19 +292,19 @@ struct Editor {
                 dialog.Flags=OFN_NOCHANGEDIR|OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;
                 if(!GetOpenFileNameW(&dialog))return;
                 image=std::make_shared<const ReferenceImage>(loadReferenceImage(file));
-                SetWindowTextW(patternButtons[3],(L"Image : "+std::filesystem::path(file).stem().wstring()).c_str());ui::tooltip(patternButtons[3],std::wstring(L"Image chargée : ")+file+L"\nClique pour en choisir une autre.");
+                ui::setText(patternButtons[3],(L"Image : "+std::filesystem::path(file).stem().wstring()).c_str());ui::tooltip(patternButtons[3],std::wstring(L"Image chargée : ")+file+L"\nClique pour en choisir une autre.");
             }
             referenceStyle=id==41?3:id-38;for(int i=0;i<4;++i){ui::style(patternButtons[i],i==referenceStyle?2:0);InvalidateRect(patternButtons[i],nullptr,FALSE);}showSelected();return;
         }
         if(id==45||id==46){updateMarkers();return;}
-        if(performance&&(id==36||id==37)){SetWindowTextW(inputs[0],L"30");SetWindowTextW(inputs[1],L"60");SetWindowTextW(inputs[2],L"256");SetWindowTextW(inputs[3],id==36?L"25":L"90");return;}
+        if(performance&&(id==36||id==37)){ui::setText(inputs[0],L"30");ui::setText(inputs[1],L"60");ui::setText(inputs[2],L"256");ui::setText(inputs[3],id==36?L"25":L"90");return;}
         if(id==30||id==31){selected=(selected+config.count()+(id==30?-1:1))%config.count();showSelected();return;}
-        if(id==32){drawing=!drawing;SetWindowTextW(drawButton,drawing?L"Dessin activé : glisse dans l'image":L"Dessiner la zone à la souris");ui::style(drawButton,drawing?2:0);InvalidateRect(drawButton,nullptr,FALSE);showSelected();return;}
+        if(id==32){drawing=!drawing;ui::setText(drawButton,drawing?L"Dessin activé : glisse dans l'image":L"Dessiner la zone à la souris");ui::style(drawButton,drawing?2:0);InvalidateRect(drawButton,nullptr,FALSE);showSelected();return;}
         if(id==33){toggleBackground();return;}
         if(id==34){updateLive();return;}
         if(id==35){
-            if(testing){testOutput.stop();testing=false;SetWindowTextW(testButton,L"Tester les LED");SetWindowTextW(testStatus,L"Test arrêté. Noir envoyé si le contrôleur était accessible.");}
-            else{applyGeometry(false);testOutput.start(config,selected,SendMessageW(identifyControl,BM_GETCHECK,0,0)==BST_CHECKED,referenceStyle,image);testing=true;SetWindowTextW(testButton,L"Arrêter le test et éteindre");}
+            if(testing){testOutput.stop();testing=false;ui::setText(testButton,L"Tester les LED");ui::setText(testStatus,L"Test arrêté. Noir envoyé si le contrôleur était accessible.");}
+            else{applyGeometry(false);testOutput.start(config,selected,SendMessageW(identifyControl,BM_GETCHECK,0,0)==BST_CHECKED,referenceStyle,image);testing=true;ui::setText(testButton,L"Arrêter le test et éteindre");}
             return;
         }
         if(id==2){DestroyWindow(window);return;}
@@ -317,14 +317,14 @@ struct Editor {
             accepted=true;DestroyWindow(window);return;
         }
         if(id==10){applyGeometry(false);return;}
-        if(depth&&(id==20||id==21)){for(auto input:inputs)SetWindowTextW(input,id==20?L"2":L"5");return;}
-        if(color&&id==22){SetWindowTextW(inputs[4],L"40");return;}
+        if(depth&&(id==20||id==21)){for(auto input:inputs)ui::setText(input,id==20?L"2":L"5");return;}
+        if(color&&id==22){ui::setText(inputs[4],L"40");return;}
         if(color&&id==25){ // Colorimetric LED conversion replaces the empirical white reduction and saturation boost.
             SendMessageW(ledChoice,CB_SETCURSEL,1,0);
             const std::pair<int,const wchar_t*> values[]{{0,L"1"},{5,L"0"},{6,L"100"},{7,L"40"},{8,L"30"}};
-            for(auto [index,text]:values)SetWindowTextW(inputs[size_t(index)],text);return;
+            for(auto [index,text]:values)ui::setText(inputs[size_t(index)],text);return;
         }
-        if(id==11){applyGeometry(false);pick=true;SetWindowTextW(summary,L"Cliquez sur la zone ou se trouve la premiere LED physique.");return;}
+        if(id==11){applyGeometry(false);pick=true;ui::setText(summary,L"Cliquez sur la zone ou se trouve la premiere LED physique.");return;}
         if(id==12){
             auto path=std::filesystem::path(profiles)/L"Hyperion-86.zones";
             auto imported=readZones(path.wstring());if(imported.size()!=86)throw std::runtime_error("Profil Hyperion 86 LED absent ou invalide.");
@@ -375,7 +375,7 @@ LRESULT CALLBACK editorProc(HWND window,UINT message,WPARAM wp,LPARAM lp){
         if(message==WM_CAPTURECHANGED){editor->dragging=false;editor->draggingLed=false;return 0;}
         if(message==WM_ACTIVATE||message==WM_SIZE){if(ui::foregroundVisible(window))SetTimer(window,2,125,nullptr);else KillTimer(window,2);}
         if(message==WM_TIMER&&wp==2){if(ui::animate(window)){InvalidateRect(window,nullptr,FALSE);ui::repaintChildren(window);}return 0;}
-        if(message==WM_TIMER&&wp==1&&editor->testing){auto status=editor->testOutput.status();wchar_t old[1024]{};GetWindowTextW(editor->testStatus,old,1024);if(status!=old){SetWindowTextW(editor->testStatus,status.c_str());ui::tooltip(editor->testStatus,status);}return 0;}
+        if(message==WM_TIMER&&wp==1&&editor->testing){auto status=editor->testOutput.status();wchar_t old[1024]{};GetWindowTextW(editor->testStatus,old,1024);if(status!=old){ui::setText(editor->testStatus,status.c_str());ui::tooltip(editor->testStatus,status);}return 0;}
         if(message==WM_PAINT){PAINTSTRUCT ps{};auto dc=BeginPaint(window,&ps);ui::bufferedPaint(window,dc,[](HWND h,HDC buffer){auto e=reinterpret_cast<Editor*>(GetWindowLongPtrW(h,GWLP_USERDATA));RECT r{};GetClientRect(h,&r);ui::backgroundPaint(buffer,r.right,r.bottom);ui::card(buffer,{8,8,r.right-8,r.bottom-8});e->paint(buffer);ui::publishSurface(h,buffer,r.right,r.bottom);});EndPaint(window,&ps);return 0;}
         if(message==WM_DESTROY){KillTimer(window,1);KillTimer(window,2);ui::releaseSurface(window);editor->testOutput.stop();editor->markers.hideZone();editor->markers.hideRing();if(editor->background)DestroyWindow(editor->background);editor->done=true;DeleteObject(editor->font);return 0;}
         if(message==WM_ERASEBKGND){RECT r{};GetClientRect(window,&r);auto b=CreateSolidBrush(ui::panel);FillRect(reinterpret_cast<HDC>(wp),&r,b);DeleteObject(b);return 1;}
@@ -384,6 +384,7 @@ LRESULT CALLBACK editorProc(HWND window,UINT message,WPARAM wp,LPARAM lp){
     }catch(const std::exception& e){MessageBoxW(window,errorText(e).c_str(),L"Reglage invalide",MB_OK|MB_ICONWARNING);}
     return DefWindowProcW(window,message,wp,lp);
 }
+std::vector<std::wstring>* layoutProbe=nullptr; // Set by editorTextOverflows: measure, then close.
 bool run(HWND owner,Config& config,bool color,const std::wstring& profiles,bool performance=false,bool depth=false){
     struct HelpScope{HWND previous=ui::setHelpTarget(nullptr);~HelpScope(){ui::setHelpTarget(previous);}} helpScope;
     WNDCLASSW cls{};cls.hInstance=GetModuleHandleW(nullptr);cls.lpfnWndProc=editorProc;cls.lpszClassName=L"NullightEditor";cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hbrBackground=GetSysColorBrush(COLOR_WINDOW);RegisterClassW(&cls);
@@ -395,6 +396,11 @@ bool run(HWND owner,Config& config,bool color,const std::wstring& profiles,bool 
     const int y=std::clamp(int((parent.top+parent.bottom-height)/2),int(monitor.rcWork.top),std::max(int(monitor.rcWork.top),int(monitor.rcWork.bottom)-height));
     auto window=CreateWindowExW(WS_EX_DLGMODALFRAME|WS_EX_COMPOSITED,cls.lpszClassName,depth?L"Profondeur de capture":performance?L"Capture et performances":color?L"Calibration des couleurs":L"Disposition des LED",WS_CAPTION|WS_SYSMENU|WS_VISIBLE|WS_CLIPCHILDREN,x,y,width,height,owner,nullptr,cls.hInstance,&editor);
     if(!window)throw std::runtime_error("Impossible d'ouvrir l'editeur.");
+    if(layoutProbe){
+        wchar_t title[128]{};GetWindowTextW(window,title,128);
+        for(const auto& problem:ui::textOverflows(window))layoutProbe->push_back(std::wstring(title)+L" : "+problem);
+        DestroyWindow(window);return false;
+    }
     EnableWindow(owner,FALSE);MSG msg{};
     while(!editor.done){int result=GetMessageW(&msg,nullptr,0,0);if(result<=0){if(result==0)PostQuitMessage(int(msg.wParam));DestroyWindow(window);break;}if(!IsDialogMessageW(window,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}}
     EnableWindow(owner,TRUE);SetForegroundWindow(owner);
@@ -405,4 +411,9 @@ bool editLayout(HWND owner,Config& config,const std::wstring& profiles){return r
 bool editColors(HWND owner,Config& config){return run(owner,config,true,L"");}
 bool editPerformance(HWND owner,Config& config){return run(owner,config,false,L"",true);}
 bool editDepth(HWND owner,Config& config){return run(owner,config,false,L"",false,true);}
+std::vector<std::wstring> editorTextOverflows(HWND owner,const Config& config){
+    std::vector<std::wstring> problems;layoutProbe=&problems;
+    try{auto c=config;run(owner,c,false,L"");c=config;run(owner,c,true,L"");c=config;run(owner,c,false,L"",true);c=config;run(owner,c,false,L"",false,true);}catch(...){layoutProbe=nullptr;throw;}
+    layoutProbe=nullptr;return problems;
+}
 }
