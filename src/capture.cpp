@@ -30,8 +30,9 @@ static constexpr char shaderSource[]=R"hlsl(
 Texture2D<float4> image : register(t0);
 StructuredBuffer<float4> zones : register(t1);
 RWStructuredBuffer<float4> colors : register(u0);
-cbuffer Settings : register(b0) { uint width; uint height; uint rotation; uint samples; uint hdr; float whiteNits; uint averaging; float padding; };
-groupshared float3 sums[64];
+cbuffer Settings : register(b0) { uint width; uint height; uint rotation; uint samples; uint hdr; float whiteNits; uint averaging; float dominance; };
+// xyz: weighted color sum, w: weight sum.
+groupshared float4 sums[64];
 float3 toLinear(float3 v) {
     return float3(v.r<=0.04045?v.r/12.92:pow((v.r+0.055)/1.055,2.4),
                   v.g<=0.04045?v.g/12.92:pow((v.g+0.055)/1.055,2.4),
@@ -47,7 +48,7 @@ float3 toSrgb(float3 v) {
 void main(uint3 group:SV_GroupID, uint lane:SV_GroupIndex) {
     float4 zone=zones[group.x];
     uint side=samples==64?8:samples==256?16:32;
-    float3 sum=0;
+    float4 sum=0;
     for(uint i=lane;i<samples;i+=64) {
         float2 uv=lerp(zone.xy,zone.zw,(float2(i%side,i/side)+0.5)/side);
         // Desktop Duplication surfaces remain unrotated. Convert display UV to surface UV.
@@ -63,7 +64,11 @@ void main(uint3 group:SV_GroupID, uint lane:SV_GroupIndex) {
             value/=max(1.0,peak);
             if(averaging==1)value=toSrgb(value);
         } else if(averaging==0)value=toLinear(value);
-        sum+=value;
+        // Dominant color: colorful pixels (max - min channel) weigh up to 9x more
+        // than grey ones, so a neon sign is not washed out by the road around it.
+        // dominance = 0 gives the plain mean.
+        float weight=1+8*dominance*(max(value.r,max(value.g,value.b))-min(value.r,min(value.g,value.b)));
+        sum+=float4(value*weight,weight);
     }
     sums[lane]=sum;
     GroupMemoryBarrierWithGroupSync();
@@ -72,7 +77,7 @@ void main(uint3 group:SV_GroupID, uint lane:SV_GroupIndex) {
         GroupMemoryBarrierWithGroupSync();
     }
     if(lane==0) {
-        float3 mean=sums[0]/samples;
+        float3 mean=sums[0].xyz/sums[0].w;
         // Both algorithms return linear RGB to the same contrast/calibration pipeline.
         if(averaging==1)mean=toLinear(mean);
         colors[group.x]=float4(mean,1);
@@ -133,9 +138,9 @@ bool Reducer::submit(ID3D11Texture2D* texture,DXGI_MODE_ROTATION rotation) {
         const D3D11_BOX box{r.left,r.top,0,r.right,r.bottom,1};
         context_->CopySubresourceRegion(input_.Get(),0,r.left,r.top,0,texture,0,&box);
     }
-    struct Constants {UINT width,height,rotation,samples,hdr; float white;UINT averaging;float padding;};
+    struct Constants {UINT width,height,rotation,samples,hdr; float white;UINT averaging;float dominance;};
     static_assert(sizeof(Constants)==32);
-    Constants c{desc.Width,desc.Height,UINT(rotation),UINT(config_.samples),desc.Format==DXGI_FORMAT_R16G16B16A16_FLOAT?1u:0u,config_.hdrWhite,UINT(config_.averaging),0};
+    Constants c{desc.Width,desc.Height,UINT(rotation),UINT(config_.samples),desc.Format==DXGI_FORMAT_R16G16B16A16_FLOAT?1u:0u,config_.hdrWhite,UINT(config_.averaging),config_.dominance};
     context_->UpdateSubresource(constants_.Get(),0,nullptr,&c,0,0);
     ID3D11ShaderResourceView* srvs[]{inputView_.Get(),zoneView_.Get()};
     auto uav=resultView_.Get(); auto cb=constants_.Get();

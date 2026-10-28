@@ -259,6 +259,43 @@ int main(int argc,char** argv){try{
         std::vector<double> few{0,.1,.2};s=nl::frameStats(few,.2);require(std::abs(s.fps-10)<1e-6&&s.lowFps==0,"low needs enough samples");
         s=nl::frameStats(steady,steady.back()+1.5);require(std::abs(s.fps-120)<.5,"late batched delivery keeps the rate stable");
     }
+    {
+        // LED colorimetry: what the strip emits must have the screen's chromaticity.
+        auto xyOf=[](const std::array<float,9>& m,nl::Color d){const float X=m[0]*d.r+m[1]*d.g+m[2]*d.b,Y=m[3]*d.r+m[4]*d.g+m[5]*d.b,Z=m[6]*d.r+m[7]*d.g+m[8]*d.b;return std::pair<float,float>{X/(X+Y+Z),Y/(X+Y+Z)};};
+        const std::array<float,9> srgbXyz{0.4124564f,0.3575761f,0.1804375f,0.2126729f,0.7151522f,0.0721750f,0.0193339f,0.1191920f,0.9503041f};
+        for(int profile=1;profile<nl::ledProfileCount();++profile){
+            const auto led=nl::ledToXyz(profile);const auto toLed=nl::ledMatrix(profile,1);
+            const auto native=xyOf(led,{1,1,1});require(native.second<.30f&&native.first<.30f,"uncorrected LED white is bluish");
+            const auto white=nl::applyMatrix(toLed,{1,1,1});const auto w=xyOf(led,white);
+            require(std::abs(w.first-.3127f)<.001f&&std::abs(w.second-.3290f)<.001f,"screen white becomes D65 white on the LEDs");
+            require(std::max({white.r,white.g,white.b})>.999f&&white.b<.6f,"white uses full range and much less blue");
+            // Mixed colors are inside the LED gamut: exact. Pure sRGB green/blue sit at its
+            // edge for some profiles and are clipped, within 0.02 in xy.
+            for(const auto& col:std::vector<nl::Color>{{1,0,0},{0,1,0},{0,0,1},{1,.5f,.1f},{.955f,.578f,.262f},{.2f,.6f,.9f},{.5f,.5f,.5f}}){
+                const bool primary=(col.r==0)+(col.g==0)+(col.b==0)==2;const float tolerance=primary?.02f:.001f;
+                const auto want=xyOf(srgbXyz,col),got=xyOf(led,nl::applyMatrix(toLed,col));
+                require(std::abs(want.first-got.first)<tolerance&&std::abs(want.second-got.second)<tolerance,"LED chromaticity matches the screen color");
+            }
+            const auto back=nl::ledDriveToScreen(nl::applyMatrix(toLed,{.3f,.5f,.2f}),[&]{nl::Config k;k.ledProfile=profile;return k;}());
+            require(near(back.r,.3f,1e-4f)&&near(back.g,.5f,1e-4f)&&near(back.b,.2f,1e-4f),"preview inverts the LED conversion");
+        }
+        const auto none=nl::ledMatrix(1,0);require(none==std::array<float,9>{1,0,0,0,1,0,0,0,1},"zero strength is identity");
+        nl::Config plain;plain.top=1;plain.right=plain.bottom=plain.left=0;plain.brightness=1;plain.black=0;plain.gamma=2.2f;
+        auto converted=plain;converted.ledProfile=1;
+        const auto plainWhite=nl::encode(std::vector<nl::Color>{{1,1,1}},plain),ledWhite=nl::encode(std::vector<nl::Color>{{1,1,1}},converted);
+        require(plainWhite==std::vector<uint8_t>({255,255,255})&&std::max({ledWhite[0],ledWhite[1],ledWhite[2]})==255&&ledWhite[2]<160,"encode applies the LED white balance");
+        // Vibrance in OKLab: muted colors gain chroma, hue and lightness stay, neutrals stay.
+        auto lch=[](nl::Color c){auto l=nl::oklabFromLinear(c);return std::array<float,3>{l.r,std::hypot(l.g,l.b),std::atan2(l.b,l.g)};};
+        const nl::Color sky{.955f,.578f,.262f},neon{.8f,.02f,.9f},grey{.4f,.4f,.4f};
+        const auto skyBefore=lch(sky),skyAfter=lch(nl::vibrance(sky,1));
+        require(skyAfter[1]/skyAfter[0]>skyBefore[1]/skyBefore[0]*1.4f&&std::abs(skyAfter[2]-skyBefore[2])<.01f&&skyAfter[0]>skyBefore[0]*.85f,"sunset sky gains colorfulness with the same hue, slightly dimmer at most");
+        const nl::Color dusk{.3f,.18f,.08f};const auto duskAfter=lch(nl::vibrance(dusk,1)),duskBefore=lch(dusk);
+        require(duskAfter[1]>duskBefore[1]*1.5f&&std::abs(duskAfter[0]-duskBefore[0])<.002f,"darker muted colors gain chroma at constant lightness");
+        const auto neonBefore=lch(neon),neonAfter=lch(nl::vibrance(neon,1));require(neonAfter[1]<neonBefore[1]*1.02f,"saturated neon barely changes");
+        const auto g2=nl::vibrance(grey,1);require(near(g2.r,.4f,1e-4f)&&near(g2.g,.4f,1e-4f)&&near(g2.b,.4f,1e-4f),"grey stays neutral");
+        for(float vr=0;vr<=1;vr+=.1f)for(float vg=0;vg<=1;vg+=.1f)for(float vb=0;vb<=1;vb+=.1f){const auto v=nl::vibrance({vr,vg,vb},1);require(v.r>=0&&v.g>=0&&v.b>=0&&v.r<=1&&v.g<=1&&v.b<=1,"vibrance stays in gamut");}
+        const auto round=nl::linearFromOklab(nl::oklabFromLinear(sky));require(near(round.r,sky.r,1e-4f)&&near(round.g,sky.g,1e-4f)&&near(round.b,sky.b,1e-4f),"OKLab round trip");
+    }
     constexpr int iterations=20000;size_t consumed=0;
     const auto begin=std::chrono::steady_clock::now();
     for(int i=0;i<iterations;++i){nl::smooth(state,colors,.3f);auto bytes=nl::encode(state,c);auto packets=nl::ddpPackets(bytes,1);consumed+=packets[0][10];}

@@ -134,7 +134,7 @@ public:
             auto encodingConfig=c;
             // Physical wiring diagnostics must not be moved by screen-zone mapping.
             if(mode>=6){encodingConfig.offset=0;encodingConfig.reverse=false;}
-            if(mode!=0){encodingConfig.contrastStrength=0;encodingConfig.whiteCompensation=0;} // Calibration patterns remain unmodified.
+            if(mode!=0){encodingConfig.contrastStrength=0;encodingConfig.whiteCompensation=0;encodingConfig.ledProfile=0;encodingConfig.vibrance=0;} // Calibration patterns remain unmodified.
             while(!stop.stop_requested()) {
                 auto now=steady_clock::now();bool valid;
                 // Reconnect without doing color conversion or capture work while disconnected.
@@ -323,14 +323,14 @@ void paintColorStrip(HDC dc) {
     auto state=engine.snapshot();if(state.colors.empty()||state.colors.size()!=size_t(activeConfig.count()))return;
     const bool transitions=SendMessageW(previewTransitions,BM_GETCHECK,0,0)==BST_CHECKED;
     if(state.capturedTarget.size()!=state.capturedColors.size())return;
-    auto previewConfig=activeConfig;if(activeMode!=0){previewConfig.contrastStrength=0;previewConfig.whiteCompensation=0;}
+    auto previewConfig=activeConfig;if(activeMode!=0){previewConfig.contrastStrength=0;previewConfig.whiteCompensation=0;previewConfig.ledProfile=0;previewConfig.vibrance=0;}
     auto comparison=nl::compareColors(state.capturedColors,transitions?state.colors:state.capturedTarget,previewConfig);
     auto draw=[&](std::span<const uint8_t> rgb,int y,bool estimated){
         const size_t count=rgb.size()/3;std::vector<uint32_t> pixels(count);
         for(size_t i=0;i<count;++i){
             size_t zone=nl::zoneIndex(ordered[i],activeConfig);
             nl::Color color{rgb[zone*3]/255.f,rgb[zone*3+1]/255.f,rgb[zone*3+2]/255.f};
-            if(estimated)color=nl::estimateLedSrgb(color);
+            if(estimated)color=nl::estimateLedSrgb(color,previewConfig);
             pixels[i]=(uint32_t(std::lround(color.r*255))<<16)|(uint32_t(std::lround(color.g*255))<<8)|uint32_t(std::lround(color.b*255));
         }
         BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=LONG(count);info.bmiHeader.biHeight=-1;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
@@ -357,10 +357,11 @@ void saveSettings() {
     for(const auto& f:fields) if(!WritePrivateProfileStringW(L"Nullight",f.key,textOf(f.control).c_str(),path.c_str())) throw std::runtime_error("Impossible d'enregistrer Nullight.ini a cote du logiciel.");
     for(auto [key,hwnd]:std::vector<std::pair<const wchar_t*,HWND>>{{L"monitor",monitorControl},{L"protocol",protocolControl},{L"order",orderControl}})
         WritePrivateProfileStringW(L"Nullight",key,std::to_wstring(selection(hwnd)).c_str(),path.c_str());
-    for(auto [key,value]:std::vector<std::pair<const wchar_t*,float>>{{L"whiteCompensation",extraSettings.whiteCompensation},{L"contrastStrength",extraSettings.contrastStrength},{L"verticalDepth",extraSettings.verticalDepth},{L"saturation",extraSettings.saturation},{L"gammaR",extraSettings.channelGamma.r},{L"gammaG",extraSettings.channelGamma.g},{L"gammaB",extraSettings.channelGamma.b},{L"customZones",extraSettings.customZones.empty()?0.f:1.f}})
+    for(auto [key,value]:std::vector<std::pair<const wchar_t*,float>>{{L"whiteCompensation",extraSettings.whiteCompensation},{L"ledCorrection",extraSettings.ledCorrection},{L"vibrance",extraSettings.vibrance},{L"dominance",extraSettings.dominance},{L"contrastStrength",extraSettings.contrastStrength},{L"verticalDepth",extraSettings.verticalDepth},{L"saturation",extraSettings.saturation},{L"gammaR",extraSettings.channelGamma.r},{L"gammaG",extraSettings.channelGamma.g},{L"gammaB",extraSettings.channelGamma.b},{L"customZones",extraSettings.customZones.empty()?0.f:1.f}})
         if(!WritePrivateProfileStringW(L"Nullight",key,std::to_wstring(value).c_str(),path.c_str()))throw std::runtime_error("Echec de sauvegarde des parametres avances.");
     WritePrivateProfileStringW(L"Nullight",L"captureFps",std::to_wstring(extraSettings.captureFps).c_str(),path.c_str());
     WritePrivateProfileStringW(L"Nullight",L"averaging",std::to_wstring(extraSettings.averaging).c_str(),path.c_str());
+    WritePrivateProfileStringW(L"Nullight",L"ledProfile",std::to_wstring(extraSettings.ledProfile).c_str(),path.c_str());
 }
 nl::Config readConfig() {
     nl::Config c=extraSettings;
@@ -414,6 +415,7 @@ void exportReport() {
         <<"\nCapture demandee: "<<activeConfig.captureFps<<"\nDecalage: "<<activeConfig.offset<<"\nSens inverse: "<<activeConfig.reverse<<"\nZones personnalisees: "<<activeConfig.customZones.size()
         <<"\nOrdre RGB: "<<activeConfig.order<<"\nSaturation: "<<activeConfig.saturation<<"\nGamma RGB: "<<activeConfig.channelGamma.r<<"/"<<activeConfig.channelGamma.g<<"/"<<activeConfig.channelGamma.b<<"\n";
     if(hasConfig)out<<"Compensation du blanc (%): "<<activeConfig.whiteCompensation*100<<"\n";
+    if(hasConfig)out<<"Profil LED: "<<activeConfig.ledProfile<<"\nCorrection des LED (%): "<<activeConfig.ledCorrection*100<<"\nVibrance (%): "<<activeConfig.vibrance*100<<"\nCouleur dominante (%): "<<activeConfig.dominance*100<<"\n";
     if(hasConfig)out<<"Contraste naturel (%): "<<activeConfig.contrastStrength*100<<"\n";
     if(hasConfig)out<<"Calcul des couleurs: "<<(activeConfig.averaging==1?"moyenne visuelle":"moyenne lumineuse")<<"\nGamma global: "<<activeConfig.gamma<<"\n";
     auto writeWide=[&](const std::wstring& w){int n=WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),nullptr,0,nullptr,nullptr);std::string v(n,0);WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),v.data(),n,nullptr,nullptr);out<<v<<'\n';};
@@ -576,6 +578,11 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
                 extraSettings.saturation=std::stof(setting(L"saturation",L"1"));
                 extraSettings.whiteCompensation=std::stof(setting(L"whiteCompensation",L"0"));
                 extraSettings.contrastStrength=std::stof(setting(L"contrastStrength",L"0"));
+                // Colorimetric LED rendering is on by default, including for older settings files.
+                extraSettings.ledProfile=std::stoi(setting(L"ledProfile",L"1"));
+                extraSettings.ledCorrection=std::stof(setting(L"ledCorrection",L"1"));
+                extraSettings.vibrance=std::stof(setting(L"vibrance",L"0.4"));
+                extraSettings.dominance=std::stof(setting(L"dominance",L"0.3"));
                 extraSettings.channelGamma={std::stof(setting(L"gammaR",L"1")),std::stof(setting(L"gammaG",L"1")),std::stof(setting(L"gammaB",L"1"))};
                 if(std::stof(setting(L"customZones",L"0"))!=0)extraSettings.customZones=nl::readZones((directory()/L"Nullight.zones").wstring());
                 if(std::stoi(setting(L"freePositions",L"0"))!=0)extraSettings.ledPositions=nl::readPositions((directory()/L"Nullight.positions").wstring());

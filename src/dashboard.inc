@@ -36,7 +36,7 @@ void refreshSummary(){
         auto value=std::to_wstring(c.count())+L" LED";SetWindowTextW(statLeds,value.c_str());
         value=std::to_wstring(c.captureFps)+L" images/s";SetWindowTextW(statCapture,value.c_str());
         SetWindowTextW(statState,engine.running()?L"En cours":L"À l'arrêt");
-        std::wostringstream s;s<<L"Gamma  "<<c.gamma<<L"\nLuminosité  "<<int(c.brightness*100+.5f)<<L" %\nContraste  "<<int(c.contrastStrength*100+.5f)<<L" %\nComp. blanc  "<<int(c.whiteCompensation*100+.5f)<<L" %\n\n"<<(c.averaging?L"Moyenne visuelle":L"Moyenne lumineuse")<<L"\n"<<L"Bords haut / bas  "<<c.depth*100<<L" %\nBords gauche / droite  "<<c.verticalDepth*100<<L" %\n"<<(c.customZones.empty()?L"Cadre automatique":L"Zones personnalisées");
+        std::wostringstream s;s<<L"Gamma  "<<c.gamma<<L"\nLuminosité  "<<int(c.brightness*100+.5f)<<L" %\nContraste  "<<int(c.contrastStrength*100+.5f)<<L" %\nComp. blanc  "<<int(c.whiteCompensation*100+.5f)<<L" %\nVibrance  "<<int(c.vibrance*100+.5f)<<L" %"<<(c.ledProfile?L"  ·  LED corrigées":L"")<<L"\n\n"<<(c.averaging?L"Moyenne visuelle":L"Moyenne lumineuse")<<L"\n"<<L"Bords haut / bas  "<<c.depth*100<<L" %\nBords gauche / droite  "<<c.verticalDepth*100<<L" %\n"<<(c.customZones.empty()?L"Cadre automatique":L"Zones personnalisées");
         SetWindowTextW(setupSummary,s.str().c_str());
     }catch(...){SetWindowTextW(statState,L"À vérifier");}
 }
