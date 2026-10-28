@@ -1,10 +1,17 @@
-NULLIGHT 0.9.0 — VERSION DE TEST WINDOWS
+NULLIGHT 0.10.0 — VERSION DE TEST WINDOWS
 
 Quitte l'ancienne version et Hyperion pour libérer COM4.
 Lance Nullight.exe en conservant les autres fichiers de ce dossier.
 Tes réglages enregistrés précédemment sont conservés.
 Appliquer et démarrer lance l'Ambilight ; réduis ensuite la fenêtre pour jouer.
 Arrêter et éteindre arrête la capture et tente d'éteindre le ruban.
+
+PRÉVISUALISATION — 0.10.0
+Disposition des LED > « Image… » : ta capture de jeu en fond,
+chaque pastille montre la couleur que sa LED afficherait.
+« Zone sur l'écran » encadre sur ton moniteur ce que lit la LED.
+« Pastilles à l'écran » : une pastille par LED le long des bords.
+Invisibles pour la capture, ils ne changent jamais les LED.
 
 COULEURS FIDÈLES — 0.9.0
 Les couleurs sont converties vers les vraies teintes des LED :

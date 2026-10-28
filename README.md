@@ -18,6 +18,7 @@ Nullight est un logiciel Ambilight pour Windows : il capture l'image de l'écran
 - **Couleurs** : moyenne en lumière linéaire ou visuelle, gamma par canal, gains RGB, saturation, contraste naturel, compensation du blanc, lissage temporel, HDR expérimental.
 - **Disposition** : nombre de LED par côté, décalage, sens, zones et positions libres, mires de calibration.
 - **Suivi en jeu** : FPS du jeu (DirectX, Vulkan, OpenGL), 1 % bas et temps d'image (ETW, comme PresentMon), affichés dans le logiciel et dans un overlay invisible pour les LED et les captures d'écran.
+- **Prévisualisation** : ta propre image dans l'éditeur avec la couleur prévue de chaque LED, zone lue par une LED encadrée sur l'écran, pastilles LED le long des bords (invisibles pour la capture).
 - **Zone de notification** : fermer la fenêtre garde Nullight actif près de l'horloge.
 
 ## Prérequis
@@ -82,6 +83,7 @@ Nullight is an Ambilight application for Windows: it captures the screen image a
 - **Colors**: linear-light or perceptual averaging, per-channel gamma, RGB gains, saturation, natural contrast, white compensation, temporal smoothing, experimental HDR.
 - **Layout**: LEDs per side, offset, direction, free zones and positions, calibration patterns.
 - **In-game tracking**: game FPS (DirectX, Vulkan, OpenGL), 1% low and frame time (ETW, like PresentMon), shown in the app and in an overlay that LEDs and screenshots never see.
+- **Preview**: your own picture in the editor with each LED's predicted color, the zone an LED reads outlined on screen, LED dots along the edges (invisible to capture).
 - **Notification area**: closing the window keeps Nullight running next to the clock.
 
 ## Requirements

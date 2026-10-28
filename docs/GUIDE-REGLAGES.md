@@ -103,6 +103,18 @@ Le menu de gauche est replié en icônes au démarrage. Survole la colonne pour 
 
 Clique une liste pour afficher ses choix. Les flèches du clavier changent la sélection ; F4 ouvre ou ferme la liste, Entrée valide et Échap ferme. Pour le port USB, tu peux également saisir directement COM4 ou un autre port.
 
+## Prévisualiser avec une image (0.10.0)
+
+Dans Installation > Configurer la disposition des LED :
+
+1. Clique **Image…** et choisis une capture de jeu ou une photo. Pour un résultat exact, prends une capture d'écran à la résolution de ton écran : l'image est étirée au format de l'écran, comme les zones.
+2. Chaque pastille prend la couleur que sa LED émettrait avec tous tes réglages de couleur. Le contour orange marque la LED sélectionnée, le rouge la LED 1, le vert la LED 2.
+3. Décoche **Repérer (LED blanche)** puis clique **Tester les LED** : le ruban affiche cette image comme pendant la capture, avec ta luminosité réelle.
+4. **Afficher / masquer le fond écran** met l'image en plein écran sur le moniteur capturé.
+5. **Zone sur l'écran** encadre sur le moniteur la partie de l'image lue par la LED sélectionnée. **Pastilles à l'écran** dessine une pastille par LED le long des bords, dans la couleur émise.
+
+Sur le tableau de bord, un clic sur une case de l'aperçu encadre sa zone sur l'écran pendant 4 secondes. Dans Suivi en jeu, **Pastilles LED à l'écran** montre en direct la couleur de chaque LED pendant la capture. Le cadre et les pastilles sont invisibles pour la capture et laissent passer les clics. Ce sont des outils de réglage : coupe les pastilles pour jouer.
+
 ## Fidélité des couleurs (0.9.0)
 
 Dans Couleurs > Calibration avancée. Le bouton **Rendu fidèle recommandé** règle : WS2812B / SK6812 standard, correction 100 %, vibrance 40 %, couleur dominante 30 %, saturation 1, compensation du blanc 0 %.

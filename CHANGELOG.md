@@ -3,6 +3,36 @@
 Chaque version est décrite en français puis en anglais.
 Each version is described in French, then in English.
 
+## 0.10.0 — 2026-10-28
+
+### Français
+
+**Prévisualiser le rendu des LED**
+- **Ta propre image dans l'éditeur de disposition.** Le bouton « Image… » charge une capture de jeu ou une photo (PNG, JPEG, BMP, GIF, TIFF) comme fond. Chaque pastille de LED prend la couleur que la LED émettrait avec tous les réglages : profil de LED, vibrance, couleur dominante, luminosité, gamma. Le calcul reproduit celui de la carte graphique : même grille de points, même moyenne, mêmes poids. « Tester les LED », case « Repérer » décochée, envoie cette image au ruban comme en capture. « Afficher le fond écran » l'affiche en plein écran.
+- **Zone de la LED sur le vrai écran.** Dans l'éditeur, « Zone sur l'écran » encadre directement sur le moniteur la partie de l'image que lit la LED sélectionnée, avec son numéro. Sur le tableau de bord, cliquer une case de l'aperçu affiche ce cadre pendant 4 secondes.
+- **Pastilles LED à l'écran.** Une pastille par LED le long des bords du moniteur, dans la couleur émise : celle de l'image dans l'éditeur, celle du moment pendant la capture. Les pastilles s'activent dans « Suivi en jeu » ou par le menu de l'icône près de l'horloge.
+- Le cadre et les pastilles laissent passer les clics et sont **exclus de la capture** : ils ne modifient jamais les LED. Sans cette exclusion (Windows antérieur à 10 version 2004), ils ne s'affichent pas.
+- Les pastilles de l'éditeur sont remplies avec la couleur prévue de chaque LED. Le contour indique la sélection (orange), la LED 1 (rouge) et la LED 2 (vert).
+
+**Tests**
+- Lecture d'une image par Windows Imaging Component, pixel par pixel.
+- Le calcul des couleurs à partir d'une image donne le même résultat que le test GPU.
+- Les fenêtres du cadre et des pastilles sont bien exclues de la capture et laissent passer les clics.
+
+### English
+
+**Previewing the LED rendering**
+- **Your own picture in the layout editor.** The "Image…" button loads a game screenshot or photo (PNG, JPEG, BMP, GIF, TIFF) as the background. Each LED marker takes the color its LED would emit with every setting: LED profile, vibrance, dominant color, brightness, gamma. The calculation mirrors the graphics card's: same sample grid, same averaging, same weights. "Tester les LED" (test LEDs), with "Repérer" (locate) unchecked, sends the picture to the strip exactly like the capture. "Afficher le fond écran" (show background on screen) displays it fullscreen.
+- **LED zone on the real screen.** In the editor, "Zone sur l'écran" (zone on screen) outlines, directly on the monitor, the part of the image the selected LED reads, with its number. On the dashboard, clicking a preview cell shows that outline for 4 seconds.
+- **LED dots on screen.** One dot per LED along the monitor edges, in the emitted color: the picture's in the editor, the live one during capture. Toggle it on the "Suivi en jeu" (in-game tracking) page or from the notification area menu.
+- The outline and the dots are click-through and **excluded from capture**: they never change the LEDs. Without exclusion (Windows older than 10 version 2004) they are not shown.
+- Editor markers are filled with each LED's predicted color. Their frame marks the selection (orange), LED 1 (red) and LED 2 (green).
+
+**Tests**
+- Picture loading through Windows Imaging Component, pixel by pixel.
+- The picture-based color calculation matches the GPU test reference.
+- The outline and dot windows are excluded from capture and click-through.
+
 ## 0.9.0 — 2026-10-28
 
 ### Français
