@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <string>
+#include <vector>
 #include <cstdint>
 namespace nl::ui {
 inline constexpr COLORREF background=RGB(5,8,16),panel=RGB(15,22,37),field=RGB(10,16,29),edge=RGB(40,55,77),ink=RGB(243,246,255),muted=RGB(147,159,188),accent=RGB(124,243,255),violet=RGB(170,139,255);
@@ -30,4 +31,11 @@ bool motionEnabled();
 HWND createCombo(HWND parent,const wchar_t* text,DWORD style,int x,int y,int width,int height,int id);
 void setBackdrop(HWND control,bool onPanel);
 void darkTitle(HWND window);
+// Changes a control's text without flicker: skipped when unchanged, otherwise the
+// native immediate redraw is suppressed and the control repaints through its
+// double-buffered WM_PAINT.
+void setText(HWND control,const std::wstring& text);
+// Child controls (with WS_VISIBLE) whose text does not fit inside their rectangle,
+// measured with their own font: "#id \"text\" needs WxH, has WxH".
+std::vector<std::wstring> textOverflows(HWND parent);
 }

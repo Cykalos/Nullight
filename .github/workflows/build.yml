@@ -42,6 +42,8 @@ jobs:
           if (Test-Path $file) { Get-Content $file | ForEach-Object { "::notice title=Frame monitor (ETW)::$_" } }
           $file = 'build/Release/overlay-test.txt'
           if (Test-Path $file) { Get-Content $file | ForEach-Object { "::notice title=Overlay::$_" } }
+          $file = 'build/Release/ui-layout-test.txt'
+          if (Test-Path $file) { Get-Content $file -Encoding UTF8 | Sort-Object -Unique | Select-Object -First 40 | ForEach-Object { "::notice title=UI layout::$_" } }
           $file = 'build/Release/preview-test.txt'
           if (Test-Path $file) { Get-Content $file | ForEach-Object { "::notice title=Preview tools::$_" } }
 

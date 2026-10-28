@@ -2,7 +2,7 @@ HWND sidebarBrand=nullptr,sidebarSubtitle=nullptr,sidebarFooter=nullptr;
 void layoutSidebar(bool open){
     if(open==sidebarOpen)return;sidebarOpen=open;
     for(auto& [child,logical]:contentControls){auto r=contentRect(logical);MoveWindow(child,r.left,r.top,r.right-r.left,r.bottom-r.top,FALSE);}
-    SetWindowTextW(sidebarBrand,open?L"Nullight":L"N");MoveWindow(sidebarBrand,open?25:24,31,open?164:44,44,TRUE);
+    nl::ui::setText(sidebarBrand,open?L"Nullight":L"N");MoveWindow(sidebarBrand,open?25:24,31,open?164:44,44,TRUE);
     ShowWindow(sidebarSubtitle,open?SW_SHOW:SW_HIDE);ShowWindow(sidebarFooter,open?SW_SHOW:SW_HIDE);
     for(int i=0;i<6;++i){SetPropW(navigation[i],L"nlCompact",reinterpret_cast<HANDLE>(INT_PTR(open?0:1)));MoveWindow(navigation[i],open?16:12,146+i*54,open?175:48,38,TRUE);}
     backdropPage=-1;InvalidateRect(mainWindow,nullptr,FALSE);nl::ui::repaintChildren(mainWindow);
@@ -26,25 +26,35 @@ void fieldAt(size_t index,int y,const wchar_t* title=nullptr){
     if(index==19){
         f.control=control(WC_COMBOBOXW,L"",CBS_DROPDOWN|CBS_AUTOHSCROLL|WS_TABSTOP,620,y,190,240);
         for(const auto& port:nl::serialPorts())SendMessageW(f.control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(port.c_str()));
-        SetWindowTextW(f.control,setting(f.key,f.initial).c_str());
+        nl::ui::setText(f.control,setting(f.key,f.initial).c_str());
     }else f.control=control(L"EDIT",setting(f.key,f.initial).c_str(),WS_BORDER|ES_AUTOHSCROLL|WS_TABSTOP,620,y,190,29);
     nl::ui::helpForLabel(f.control,caption);
 }
 void refreshSummary(){
     try{
         auto c=readConfig();
-        auto value=std::to_wstring(c.count())+L" LED";SetWindowTextW(statLeds,value.c_str());
-        value=std::to_wstring(c.captureFps)+L" images/s";SetWindowTextW(statCapture,value.c_str());
-        SetWindowTextW(statState,engine.running()?L"En cours":L"À l'arrêt");
-        std::wostringstream s;s<<L"Gamma  "<<c.gamma<<L"\nLuminosité  "<<int(c.brightness*100+.5f)<<L" %\nContraste  "<<int(c.contrastStrength*100+.5f)<<L" %\nComp. blanc  "<<int(c.whiteCompensation*100+.5f)<<L" %\nVibrance  "<<int(c.vibrance*100+.5f)<<L" %"<<(c.ledProfile?L"  ·  LED corrigées":L"")<<L"\n\n"<<(c.averaging?L"Moyenne visuelle":L"Moyenne lumineuse")<<L"\n"<<L"Bords haut / bas  "<<c.depth*100<<L" %\nBords gauche / droite  "<<c.verticalDepth*100<<L" %\n"<<(c.customZones.empty()?L"Cadre automatique":L"Zones personnalisées");
-        SetWindowTextW(setupSummary,s.str().c_str());
-    }catch(...){SetWindowTextW(statState,L"À vérifier");}
+        auto value=std::to_wstring(c.count())+L" LED";nl::ui::setText(statLeds,value.c_str());
+        value=std::to_wstring(c.captureFps)+L" images/s";nl::ui::setText(statCapture,value.c_str());
+        nl::ui::setText(statState,engine.running()?L"En cours":L"À l'arrêt");
+        const wchar_t* profiles[]{L"non corrigées",L"standard",L"blanc très bleuté",L"blanc peu bleuté"};
+        // Eight short lines: the card shows everything without clipping.
+        std::wostringstream s;
+        s<<L"Luminosité "<<int(c.brightness*100+.5f)<<L" %  ·  Gamma "<<decimal(c.gamma,1)
+         <<L"\nContraste "<<int(c.contrastStrength*100+.5f)<<L" %  ·  Blanc "<<int(c.whiteCompensation*100+.5f)<<L" %"
+         <<L"\nVibrance "<<int(c.vibrance*100+.5f)<<L" %  ·  Domin. "<<int(c.dominance*100+.5f)<<L" %"
+         <<L"\nLED "<<profiles[std::clamp(c.ledProfile,0,3)]
+         <<L"\nGains RVB "<<decimal(c.gain.r,2)<<L" / "<<decimal(c.gain.g,2)<<L" / "<<decimal(c.gain.b,2)
+         <<L"\n"<<(c.averaging?L"Moyenne visuelle":L"Moyenne lumineuse")
+         <<L"\nBords "<<decimal(c.depth*100,0)<<L" % / "<<decimal(c.verticalDepth*100,0)<<L" %"
+         <<L"\n"<<(c.customZones.empty()?L"Cadre automatique":L"Zones personnalisées");
+        nl::ui::setText(setupSummary,s.str().c_str());
+    }catch(...){nl::ui::setText(statState,L"À vérifier");}
 }
 void showPage(int next){
     page=next;
     const wchar_t* titles[]{L"Tableau de bord",L"Installation",L"Couleurs",L"Capture",L"Suivi en jeu",L"Bien démarrer"};
     const wchar_t* subtitles[]{L"La lumière de ton écran, au rythme de ton jeu.",L"Connecte le contrôleur et fais correspondre le cadre au ruban.",L"Retrouve les teintes et les nuances de ton image.",L"Ajuste la zone analysée et le coût de la capture.",L"Mesure les FPS du jeu et affiche-les sans toucher aux LED.",L"Quelques repères pour régler et vérifier ton Ambilight."};
-    SetWindowTextW(pageTitle,titles[page]);SetWindowTextW(pageSubtitle,subtitles[page]);
+    nl::ui::setText(pageTitle,titles[page]);nl::ui::setText(pageSubtitle,subtitles[page]);
     for(int i=0;i<6;++i){for(auto h:pageControls[i])ShowWindow(h,i==page?SW_SHOW:SW_HIDE);nl::ui::style(navigation[i],i==page?2:4);InvalidateRect(navigation[i],nullptr,FALSE);}
     ShowWindow(helpText,page>=1&&page<=3?SW_SHOW:SW_HIDE);ShowWindow(helpTitle,page>=1&&page<=3?SW_SHOW:SW_HIDE);
     const wchar_t* introductions[]{
@@ -53,12 +63,12 @@ void showPage(int next){
         L"Ces réglages changent la lumière du ruban, pas l'image de l'écran.\n\nLuminosité règle la puissance globale. Gamma règle surtout les tons moyens. Les gains équilibrent le rouge, le vert et le bleu.\n\nChange un seul réglage à la fois et compare la même scène.",
         L"Profondeur : largeur de la bande analysée près des bords.\n\nCadences, précision et lissage : fréquence d'analyse, fréquence d'envoi au ruban et douceur des changements. Ce ne sont pas les FPS du jeu.\n\nMarges : bandes ignorées avec le cadre automatique. Avec tes zones personnalisées, utilise Disposition."
     };
-    SetWindowTextW(helpText,introductions[page>=1&&page<=3?page:0]);
+    nl::ui::setText(helpText,introductions[page>=1&&page<=3?page:0]);
     refreshSummary();InvalidateRect(mainWindow,nullptr,TRUE);
     syncMonitor();
 }
 void createInterface(){
-    nl::ui::initialize();nl::ui::darkTitle(mainWindow);nl::ui::setMotionEnabled(setting(L"animatedTheme",L"1")==L"1");
+    nl::ui::initialize();nl::ui::darkTitle(mainWindow);nl::ui::setMotionEnabled(setting(L"animatedTheme",L"0")==L"1"); // Still background by default: no continuous repaint.
     font=CreateFontW(-16,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
     titleFont=CreateFontW(-30,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
     auto brand=control(L"STATIC",L"N",0,24,31,44,44);sidebarBrand=brand;nl::ui::setBackdrop(brand,false);SendMessageW(brand,WM_SETFONT,reinterpret_cast<WPARAM>(titleFont),TRUE);
@@ -74,7 +84,7 @@ void createInterface(){
     for(size_t i=0;i<10;++i){auto& f=fields[i];f.control=control(L"EDIT",setting(f.key,f.initial).c_str(),0,0,0,1,1);ShowWindow(f.control,SW_HIDE);}
     buildingPage=0;
     label(L"RUBAN CONFIGURÉ",252,140,250);label(L"CAPTURE DEMANDÉE",568,140,250);label(L"ÉTAT",884,140,244);
-    statLeds=control(L"STATIC",L"",0,252,174,250,36);statCapture=control(L"STATIC",L"",0,568,174,250,36);statState=control(L"STATIC",L"",0,884,174,244,36);
+    statLeds=control(L"STATIC",L"",0,252,166,250,46);statCapture=control(L"STATIC",L"",0,568,166,250,46);statState=control(L"STATIC",L"",0,884,166,244,46);
     for(auto h:{statLeds,statCapture,statState})SendMessageW(h,WM_SETFONT,reinterpret_cast<WPARAM>(titleFont),TRUE);
     label(L"APERÇU DES COULEURS",252,263,350);
     button(L"À quoi ça sert ?",643,255,169,110);
@@ -92,7 +102,7 @@ void createInterface(){
     SendMessageW(modeControl,CB_SETCURSEL,0,0);nl::ui::helpForLabel(modeControl,L"Mode");
     label(L"TON PROFIL",880,263,248);setupSummary=control(L"STATIC",L"",0,880,304,248,196);
     label(L"SUIVI DE LA CAPTURE",252,544,870);
-    statusWindow=control(L"STATIC",L"Prêt. Vérifie le port et le débit, puis applique tes réglages pour démarrer.",0,252,576,878,76);
+    statusWindow=control(L"STATIC",L"Prêt. Vérifie le port et le débit, puis applique tes réglages pour démarrer.",0,252,570,878,90);
     buildingPage=1;
     label(L"CONNEXION ET CONTRÔLEUR",256,143,370);
     button(L"Actualiser",682,134,128,104);

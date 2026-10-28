@@ -82,7 +82,7 @@ public:
             };
             while(!stop.stop_requested()) {
                 if(!outputReady_) {
-                    {std::lock_guard lock(mutex_);state_.capture=L"Capture en pause : controleur deconnecte";}
+                    {std::lock_guard lock(mutex_);state_.capture=L"Capture en pause : contrôleur déconnecté";}
                     std::this_thread::sleep_for(milliseconds(100));
                     next=steady_clock::now();
                     continue;
@@ -97,7 +97,7 @@ public:
                         if(mode==7&&colors.size()>1)colors[1]={0,.25f,0};
                     }
                     std::lock_guard lock(mutex_);target_=colors;state_.capturedColors=colors;state_.capturedTarget=colors;hasTarget_=true;state_.frames++;
-                    state_.capture=L"Mire LED (capture de l'ecran suspendue)";
+                    state_.capture=L"Mire LED (capture de l'écran suspendue)";
                 } else try {
                     if(!capture&&begin>=retry) capture=std::make_unique<nl::Capture>(c);
                     if(capture) {
@@ -106,7 +106,7 @@ public:
                         {
                             std::lock_guard lock(mutex_);
                             state_.desktopFrames+=capture->takePresented();
-                            state_.capture=c.contrastStrength>0?L"DXGI + calcul GPU | Contraste naturel : "+std::to_wstring(int(std::lround(c.contrastStrength*100)))+L" %":L"DXGI + calcul GPU | derniere couleur conservee si image fixe";
+                            state_.capture=c.contrastStrength>0?L"DXGI + calcul GPU | Contraste naturel : "+std::to_wstring(int(std::lround(c.contrastStrength*100)))+L" %":L"DXGI + calcul GPU | dernière couleur gardée si l'image est fixe";
                             if(c.averaging==1)state_.capture+=L" | Moyenne visuelle";
                             state_.captureMs=duration<double,std::milli>(steady_clock::now()-begin).count();
                         }
@@ -158,8 +158,8 @@ public:
                         if(output&&now>=ready) {
                             const auto bytes=nl::encode(smoothed,encodingConfig);output->send(bytes);
                             std::lock_guard lock(mutex_);state_.sends++;
-                            state_.output=c.protocol==0?L"Simulation : aucun controleur commande":c.protocol==1?L"DDP : paquets envoyes (reception non confirmee)":L"Adalight : trames USB ecrites (reception non confirmee)";
-                        } else if(output) {std::lock_guard lock(mutex_);state_.output=L"Initialisation USB : attente du controleur...";}
+                            state_.output=c.protocol==0?L"Simulation : aucun contrôleur commandé":c.protocol==1?L"DDP : paquets envoyés (réception non confirmée)":L"Adalight : trames USB écrites (réception non confirmée)";
+                        } else if(output) {std::lock_guard lock(mutex_);state_.output=L"Initialisation USB : attente du contrôleur…";}
                     } catch(const std::exception& e) {
                         output.reset();outputReady_=false;retry=now+seconds(5);
                         std::lock_guard lock(mutex_);state_.output=wide(e.what());state_.reconnects++;
@@ -179,7 +179,7 @@ public:
                     state_.colors.assign(c.count(),{});
                     state_.capturedTarget.assign(c.count(),{});
                     state_.capture=L"Capture arretee";
-                    state_.output=c.protocol==0?L"Simulation arretee":L"Trame noire envoyee. Extinction physique a verifier.";
+                    state_.output=c.protocol==0?L"Simulation arrêtée":L"Trame noire envoyée. Extinction physique à vérifier.";
                 }catch(const std::exception& e){std::lock_guard lock(mutex_);state_.output=wide(e.what());}
             }
         });
@@ -383,13 +383,13 @@ nl::Config readConfig() {
 }
 void updateEditedConfig(const nl::Config& c){
     const float values[]{float(c.top),float(c.right),float(c.bottom),float(c.left),float(c.offset),c.reverse?1.f:0.f,c.depth*100};
-    for(int i=0;i<7;++i)SetWindowTextW(fields[i].control,std::to_wstring(values[i]).c_str());
-    SetWindowTextW(fields[7].control,std::to_wstring(c.fps).c_str());
-    SetWindowTextW(fields[8].control,std::to_wstring(c.samples).c_str());
-    SetWindowTextW(fields[9].control,std::to_wstring(c.smoothMs).c_str());
+    for(int i=0;i<7;++i)nl::ui::setText(fields[i].control,std::to_wstring(values[i]).c_str());
+    nl::ui::setText(fields[7].control,std::to_wstring(c.fps).c_str());
+    nl::ui::setText(fields[8].control,std::to_wstring(c.samples).c_str());
+    nl::ui::setText(fields[9].control,std::to_wstring(c.smoothMs).c_str());
     extraSettings=c;activeConfig=c;hasConfig=true;saveSettings();
     for(int i:{0,1,2,3,4,5,6,16,17})EnableWindow(fields[i].control,c.customZones.empty());
-    SetWindowTextW(statusWindow,L"Reglages enregistres. Cliquez sur Appliquer et demarrer pour les tester.");
+    nl::ui::setText(statusWindow,L"Reglages enregistres. Cliquez sur Appliquer et demarrer pour les tester.");
     InvalidateRect(mainWindow,nullptr,FALSE);
 }
 void refreshScreens() {
@@ -446,7 +446,7 @@ void updateOverlayState(){
     case nl::FrameMonitor::State::Failed:text+=L"\nFPS du jeu : service de suivi Windows indisponible.";break;
     default:break;
     }
-    SetWindowTextW(overlayState,text.c_str());
+    nl::ui::setText(overlayState,text.c_str());
 }
 void saveOverlaySettings(){
     const auto path=iniPath();
@@ -552,6 +552,12 @@ int verifyUILayout(HWND window){
     std::ofstream log(directory()/L"ui-layout-test.txt");
     auto screen=GetDC(nullptr);auto dc=CreateCompatibleDC(screen);BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=1180;info.bmiHeader.biHeight=-790;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
     void* pixels=nullptr;auto bitmap=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&pixels,nullptr,0);auto previous=SelectObject(dc,bitmap);int errors=0;
+    auto utf8=[](const std::wstring& w){int n=WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),nullptr,0,nullptr,nullptr);std::string v(size_t(n),'\0');WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),v.data(),n,nullptr,nullptr);return v;};
+    // Longest texts these fields show at run time, so the fit check covers them.
+    nl::ui::setText(statusWindow,L"DXGI + calcul GPU | Contraste naturel : 40 % | Moyenne visuelle\nAdalight : trames USB écrites (réception non confirmée)\nImages nouvelles : 30.1/s | Sortie : 34.2/s | Capture CPU : 0.2 ms | Reconnexions : 0\nUSB : plafond prudent 34.9 trames/s à ce débit.");
+    nl::ui::setText(telemetryText,L"CarXStreet  ·  mesure pilote\nFPS  144    1 % bas  98\nTemps d'image  6,9 ms\nÉcran  144 images/s\nCapture  30/s    LED  35/s");
+    nl::ui::setText(overlayState,L"Overlay actif. Ce Windows ne permet pas de l'exclure de la capture : il est placé hors des zones lues par les LED.\nFPS du jeu : relance Nullight en administrateur.");
+    nl::ui::setText(previewDetail,L"Gauche • LED physique 86 • sa zone est encadrée sur l'écran");
     for(int pass=0;pass<4;++pass)for(int p=0;p<6;++p){
         showPage(p);layoutSidebar((pass%2)!=0);std::vector<std::pair<HWND,RECT>> visible;
         for(auto [child,logical]:contentControls){
@@ -562,11 +568,13 @@ int verifyUILayout(HWND window){
             for(auto [other,rect]:visible){RECT intersection{};if(IntersectRect(&intersection,&rect,&r)){log<<"Overlapping controls, page "<<p<<": "<<GetDlgCtrlID(child)<<" / "<<GetDlgCtrlID(other)<<"\n";++errors;}}
             visible.push_back({child,r});
         }
+        for(const auto& problem:nl::ui::textOverflows(window)){log<<"Text overflow, page "<<p<<(pass%2?" (sidebar open)":"")<<": "<<utf8(problem)<<"\n";++errors;}
         paintDashboard(dc,1180,790);nl::ui::publishSurface(window,dc,1180,790);if(p==0)paintColorStrip(dc);
         for(auto child=GetWindow(window,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT))if(GetWindowLongPtrW(child,GWL_STYLE)&WS_VISIBLE){RECT r{};GetWindowRect(child,&r);MapWindowPoints(nullptr,window,reinterpret_cast<POINT*>(&r),2);int saved=SaveDC(dc);SetViewportOrgEx(dc,r.left,r.top,nullptr);SendMessageW(child,WM_PRINT,reinterpret_cast<WPARAM>(dc),PRF_CLIENT|PRF_CHILDREN);RestoreDC(dc,saved);}
         if(pass<2&&(p==0||p==1||p==3)){GdiFlush();BITMAPFILEHEADER file{};file.bfType=0x4d42;file.bfOffBits=sizeof(file)+sizeof(BITMAPINFOHEADER);file.bfSize=file.bfOffBits+1180*790*4;std::ofstream image(directory()/(L"ui-page-"+std::to_wstring(p)+(pass?L"-expanded.bmp":L"-collapsed.bmp")),std::ios::binary);image.write(reinterpret_cast<char*>(&file),sizeof(file));image.write(reinterpret_cast<char*>(&info.bmiHeader),sizeof(info.bmiHeader));image.write(static_cast<char*>(pixels),1180*790*4);}
     }
-    log<<"Layout errors: "<<errors<<". 24 page/sidebar combinations; offscreen rendering only.\n";
+    for(const auto& problem:nl::editorTextOverflows(window,hasConfig?activeConfig:nl::Config{})){log<<"Text overflow, editor "<<utf8(problem)<<"\n";++errors;}
+    log<<"Layout errors: "<<errors<<". 24 page/sidebar combinations and 4 editors; offscreen rendering only.\n";
     SelectObject(dc,previous);DeleteObject(bitmap);DeleteDC(dc);ReleaseDC(nullptr,screen);return errors?1:0;
 }
 bool visualTimersRunning=false;
@@ -618,7 +626,7 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
                 activeConfig=readConfig();hasConfig=true;
             } catch(const std::exception& e) {
                 extraSettings={};
-                SetWindowTextW(statusWindow,(L"Parametres avances invalides : valeurs neutres chargees en memoire. Fichiers preserves.\n"+wide(e.what())).c_str());
+                nl::ui::setText(statusWindow,(L"Parametres avances invalides : valeurs neutres chargees en memoire. Fichiers preserves.\n"+wide(e.what())).c_str());
             }
             for(int i:{0,1,2,3,4,5,6,16,17})EnableWindow(fields[i].control,extraSettings.customZones.empty());
             showPage(0);syncVisualTimers(hwnd,nl::ui::foregroundVisible(hwnd));return 0;
@@ -629,7 +637,7 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         case WM_DISPLAYCHANGE:if(interfaceReady){refreshScreens();applyOverlay();screenMarkers.hideZone();if(screenMarkers.ringVisible()){screenMarkers.hideRing();applyRing();}}break;
         case WM_COMMAND:
             if(LOWORD(wp)==112&&HIWORD(wp)==BN_CLICKED){nl::ui::setMotionEnabled(SendMessageW(reinterpret_cast<HWND>(lp),BM_GETCHECK,0,0)==BST_CHECKED);WritePrivateProfileStringW(L"Nullight",L"animatedTheme",nl::ui::motionEnabled()?L"1":L"0",iniPath().c_str());return 0;}
-            if(LOWORD(wp)==111&&HIWORD(wp)==BN_CLICKED){bool on=SendMessageW(previewTransitions,BM_GETCHECK,0,0)==BST_CHECKED;SetWindowTextW(previewAfterLabel,on?L"En transition":L"Après réglages");SetWindowTextW(previewDetail,on?L"Transitions visibles : les deux lignes peuvent différer dans le temps.":L"Même image sur les deux lignes · clique une case pour voir sa LED.");RECT r=contentRect({405,295,812,398});InvalidateRect(hwnd,&r,FALSE);return 0;}
+            if(LOWORD(wp)==111&&HIWORD(wp)==BN_CLICKED){bool on=SendMessageW(previewTransitions,BM_GETCHECK,0,0)==BST_CHECKED;nl::ui::setText(previewAfterLabel,on?L"En transition":L"Après réglages");nl::ui::setText(previewDetail,on?L"Transitions visibles : les deux lignes peuvent différer dans le temps.":L"Même image sur les deux lignes · clique une case pour voir sa LED.");RECT r=contentRect({405,295,812,398});InvalidateRect(hwnd,&r,FALSE);return 0;}
             if(HIWORD(wp)==BN_CLICKED&&LOWORD(wp)>=200&&LOWORD(wp)<=205){showPage(LOWORD(wp)-200);return 0;}
             if((LOWORD(wp)==120&&HIWORD(wp)==BN_CLICKED)||((LOWORD(wp)==121||LOWORD(wp)==122)&&HIWORD(wp)==CBN_SELCHANGE)){if(interfaceReady){saveOverlaySettings();applyOverlay();}return 0;}
             if(LOWORD(wp)==123&&HIWORD(wp)==BN_CLICKED){relaunchElevated(hwnd);return 0;}
@@ -637,19 +645,19 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             if(LOWORD(wp)==125&&HIWORD(wp)==BN_CLICKED){applyRing();return 0;}
             if(HIWORD(wp)==BN_CLICKED)switch(LOWORD(wp)) {
                 case 101: {auto c=readConfig();saveSettings();engine.start(c,selection(modeControl));activeMode=selection(modeControl);activeConfig=c;hasConfig=true;refreshSummary();showPage(0);return 0;}
-                case 102: {engine.stop();SetWindowTextW(statusWindow,engine.snapshot().output.c_str());refreshSummary();InvalidateRect(hwnd,nullptr,FALSE);return 0;}
+                case 102: {engine.stop();nl::ui::setText(statusWindow,engine.snapshot().output.c_str());refreshSummary();InvalidateRect(hwnd,nullptr,FALSE);return 0;}
                 case 103: exportReport();return 0;
                 case 105: showPattern();return 0;
                 case 110: MessageBoxW(hwnd,L"Une case correspond à une LED.\n\nSur ton écran : la couleur moyenne de sa zone.\nAprès réglages : la même image avec gamma, luminosité et calibration. Une différence de clarté est normale.\n\nVoir le lissage : ajoute les transitions réelles ; le bas peut alors garder brièvement une ancienne teinte. Laisse cette case décochée pour comparer les réglages.\n\nLes flèches indiquent l'ordre de lecture des cases, pas le sens du câble :\nHaut : gauche vers droite ; Droite : haut vers bas ;\nBas : droite vers gauche ; Gauche : bas vers haut.\n\nAvec des LED déplacées, les cases sont regroupées selon leur côté le plus proche, puis triées dans cet ordre. Clique une case pour voir son numéro physique.",L"Lire les couleurs et les flèches",MB_OK|MB_ICONINFORMATION);return 0;
-                case 106: {auto config=readConfig();engine.stop();if(nl::editLayout(hwnd,config,(directory()/L"profiles").wstring()))updateEditedConfig(config);else SetWindowTextW(statusWindow,L"Editeur ferme. Capture arretee ; cliquez sur Demarrer pour reprendre.");return 0;}
-                case 107: {auto config=readConfig();engine.stop();if(nl::editColors(hwnd,config))updateEditedConfig(config);else SetWindowTextW(statusWindow,L"Editeur ferme. Capture arretee ; cliquez sur Demarrer pour reprendre.");return 0;}
-                case 108: {auto config=readConfig();engine.stop();if(nl::editPerformance(hwnd,config))updateEditedConfig(config);else SetWindowTextW(statusWindow,L"Editeur ferme. Capture arretee ; cliquez sur Demarrer pour reprendre.");return 0;}
-                case 109: {auto config=readConfig();engine.stop();if(nl::editDepth(hwnd,config))updateEditedConfig(config);else SetWindowTextW(statusWindow,L"Editeur ferme. Capture arretee ; cliquez sur Demarrer pour reprendre.");return 0;}
+                case 106: {auto config=readConfig();engine.stop();if(nl::editLayout(hwnd,config,(directory()/L"profiles").wstring()))updateEditedConfig(config);else nl::ui::setText(statusWindow,L"Editeur ferme. Capture arretee ; cliquez sur Demarrer pour reprendre.");return 0;}
+                case 107: {auto config=readConfig();engine.stop();if(nl::editColors(hwnd,config))updateEditedConfig(config);else nl::ui::setText(statusWindow,L"Editeur ferme. Capture arretee ; cliquez sur Demarrer pour reprendre.");return 0;}
+                case 108: {auto config=readConfig();engine.stop();if(nl::editPerformance(hwnd,config))updateEditedConfig(config);else nl::ui::setText(statusWindow,L"Editeur ferme. Capture arretee ; cliquez sur Demarrer pour reprendre.");return 0;}
+                case 109: {auto config=readConfig();engine.stop();if(nl::editDepth(hwnd,config))updateEditedConfig(config);else nl::ui::setText(statusWindow,L"Editeur ferme. Capture arretee ; cliquez sur Demarrer pour reprendre.");return 0;}
                 case 104: {
                     refreshScreens();auto h=fields[19].control;auto selected=textOf(h);
                     SendMessageW(h,CB_RESETCONTENT,0,0);
                     for(const auto& port:nl::serialPorts())SendMessageW(h,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(port.c_str()));
-                    SetWindowTextW(h,selected.c_str());return 0;
+                    nl::ui::setText(h,selected.c_str());return 0;
                 }
             }break;
         case WM_LBUTTONDOWN: {
@@ -662,7 +670,7 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
                 // Outline on the real screen the part of the image this LED reads, for 4 s.
                 const bool shown=screenMarkers.showZone(capturedMonitor(),nl::physicalZones(activeConfig)[led],int(led)+1,4);
                 auto detail=std::wstring(sides[edge])+L" • LED physique "+std::to_wstring(led+1)+(shown?L" • sa zone est encadrée sur l'écran":L" • même zone sur les deux lignes");
-                SetWindowTextW(previewDetail,detail.c_str());return 0;
+                nl::ui::setText(previewDetail,detail.c_str());return 0;
             }break;
         }
         case WM_TIMER: {
@@ -672,16 +680,16 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
                 static uint64_t lastFrame=~uint64_t(0),lastSend=~uint64_t(0);auto [frame,send]=engine.revisions();bool transitions=SendMessageW(previewTransitions,BM_GETCHECK,0,0)==BST_CHECKED;
                 if(frame!=lastFrame||(transitions&&send!=lastSend)){lastFrame=frame;lastSend=send;RECT preview=contentRect({405,295,812,398});InvalidateRect(hwnd,&preview,FALSE);}
             }return 0;}
-            if(page==4&&telemetryText){std::wstring live;for(const auto& line:telemetry.lines())live+=line+L"\n";SetWindowTextW(telemetryText,live.c_str());updateOverlayState();}
+            if(page==4&&telemetryText){std::wstring live;for(const auto& line:telemetry.lines())live+=line+L"\n";nl::ui::setText(telemetryText,live.c_str());updateOverlayState();}
             if(!engine.running()||IsIconic(hwnd)) return 0;
             static uint64_t previousFrames=0,previousSends=0;static auto previous=steady_clock::now();
             const auto now=steady_clock::now();const auto s=engine.snapshot();const double dt=duration<double>(now-previous).count();
             const auto frames=s.frames>=previousFrames?s.frames-previousFrames:0;
             const auto sends=s.sends>=previousSends?s.sends-previousSends:0;
             std::wostringstream text;text<<s.capture<<L"\n"<<s.output<<L"\n"<<std::fixed<<std::setprecision(1)
-                <<L"Images nouvelles : "<<frames/std::max(.001,dt)<<L"/s | Sortie : "<<sends/std::max(.001,dt)<<L"/s | Appel capture CPU : "<<s.captureMs<<L" ms | Reconnexions : "<<s.reconnects;
-            if(hasConfig&&activeConfig.protocol==2)text<<L"\nUSB : plafond prudent "<<std::min(double(activeConfig.fps),nl::serialMaxFps(activeConfig.count(),activeConfig.baud)*.8)<<L" trames/s a ce debit.";
-            SetWindowTextW(statusWindow,text.str().c_str());previousFrames=s.frames;previousSends=s.sends;previous=now;
+                <<L"Images nouvelles : "<<frames/std::max(.001,dt)<<L"/s | Sortie : "<<sends/std::max(.001,dt)<<L"/s | Capture CPU : "<<s.captureMs<<L" ms | Reconnexions : "<<s.reconnects;
+            if(hasConfig&&activeConfig.protocol==2)text<<L"\nUSB : plafond prudent "<<std::min(double(activeConfig.fps),nl::serialMaxFps(activeConfig.count(),activeConfig.baud)*.8)<<L" trames/s à ce débit.";
+            nl::ui::setText(statusWindow,text.str().c_str());previousFrames=s.frames;previousSends=s.sends;previous=now;
 
             // No live desktop thumbnail: avoid extra readbacks and rendering during games.
             return 0;
@@ -691,14 +699,22 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         case WM_ERASEBKGND:return 1;
         case WM_PAINT: {
             PAINTSTRUCT ps{};auto dc=BeginPaint(hwnd,&ps);RECT r{};GetClientRect(hwnd,&r);
-            if(backdrop&&backdropPage==page&&page==0&&ps.rcPaint.left>=contentX(405)&&ps.rcPaint.top>=295&&ps.rcPaint.right<=contentX(812)&&ps.rcPaint.bottom<=398){auto mem=CreateCompatibleDC(dc);auto old=SelectObject(mem,backdrop);BitBlt(dc,contentX(405),295,contentX(812)-contentX(405),103,mem,contentX(405),295,SRCCOPY);SelectObject(mem,old);DeleteDC(mem);paintColorStrip(dc);EndPaint(hwnd,&ps);return 0;}
+            if(backdrop&&backdropPage==page&&page==0&&ps.rcPaint.left>=contentX(405)&&ps.rcPaint.top>=295&&ps.rcPaint.right<=contentX(812)&&ps.rcPaint.bottom<=398){
+                // Compose the strip off screen, then copy it in one step: no visible erase.
+                const int sx=contentX(405),sy=295,sw=contentX(812)-sx,sh=103;
+                auto buffer=CreateCompatibleDC(dc);auto bitmap=CreateCompatibleBitmap(dc,sw,sh);auto oldBitmap=SelectObject(buffer,bitmap);
+                auto mem=CreateCompatibleDC(dc);auto old=SelectObject(mem,backdrop);BitBlt(buffer,0,0,sw,sh,mem,sx,sy,SRCCOPY);SelectObject(mem,old);DeleteDC(mem);
+                SetViewportOrgEx(buffer,-sx,-sy,nullptr);paintColorStrip(buffer);SetViewportOrgEx(buffer,0,0,nullptr);
+                BitBlt(dc,sx,sy,sw,sh,buffer,0,0,SRCCOPY);SelectObject(buffer,oldBitmap);DeleteObject(bitmap);DeleteDC(buffer);
+                EndPaint(hwnd,&ps);return 0;
+            }
             nl::ui::bufferedPaint(hwnd,dc,renderMainFrame);EndPaint(hwnd,&ps);return 0;
         }
         case WM_DESTROY:screenMarkers.hideZone();screenMarkers.hideRing();overlay.hide();telemetry.monitor.stop();removeTrayIcon(hwnd);engine.stop();KillTimer(hwnd,1);KillTimer(hwnd,2);KillTimer(hwnd,3);nl::ui::releaseSurface(hwnd);DeleteObject(font);DeleteObject(titleFont);if(backdrop)DeleteObject(backdrop);if(backdropDC)DeleteDC(backdropDC);PostQuitMessage(0);return 0;
         }
     }catch(const std::exception& e){
         const auto errorText=wide(e.what());
-        if(statusWindow)SetWindowTextW(statusWindow,(L"Operation impossible.\n"+errorText).c_str());
+        if(statusWindow)nl::ui::setText(statusWindow,(L"Operation impossible.\n"+errorText).c_str());
         MessageBoxW(hwnd,errorText.c_str(),L"Nullight - reglage ou operation impossible",MB_OK|MB_ICONWARNING);
     }
     return DefWindowProcW(hwnd,message,wp,lp);
@@ -807,7 +823,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int show) {
         const auto before=test.snapshot();test.stop();const auto after=test.snapshot();
         if(before.sends==0||after.colors.size()!=size_t(config.count())||test.running())return 1;
         for(const auto& c:after.colors)if(c.r!=0||c.g!=0||c.b!=0)return 1;
-        return after.output==L"Simulation arretee"?0:1;
+        return after.output==L"Simulation arrêtée"?0:1;
     }
     SetThreadDescription(GetCurrentThread(),L"Nullight interface");
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
