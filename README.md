@@ -14,6 +14,7 @@ Nullight est un logiciel Ambilight pour Windows : il capture l'image de l'écran
 - **Sans attente du GPU** : trois tampons tournants, lecture non bloquante et priorité GPU abaissée. Quand le jeu occupe la carte graphique, c'est une image LED qui est sautée, jamais une image du jeu.
 - **Cadence précise** : minuterie haute résolution et désactivation de la limitation d'énergie de Windows 11 (EcoQoS) pour un rythme LED régulier.
 - **Sorties** : USB Adalight (Arduino, ESP32…) et DDP en UDP (WLED).
+- **Fidélité des couleurs** : conversion colorimétrique vers les couleurs réelles des LED (blanc D65 sur le mur), vibrance OKLab qui ravive les couleurs pâles sans changer leur teinte, couleur dominante par zone.
 - **Couleurs** : moyenne en lumière linéaire ou visuelle, gamma par canal, gains RGB, saturation, contraste naturel, compensation du blanc, lissage temporel, HDR expérimental.
 - **Disposition** : nombre de LED par côté, décalage, sens, zones et positions libres, mires de calibration.
 - **Suivi en jeu** : FPS du jeu (DirectX, Vulkan, OpenGL), 1 % bas et temps d'image (ETW, comme PresentMon), affichés dans le logiciel et dans un overlay invisible pour les LED et les captures d'écran.
@@ -77,6 +78,7 @@ Nullight is an Ambilight application for Windows: it captures the screen image a
 - **Never waits for the GPU**: three rotating buffers, non-blocking readback and a lowered GPU priority. When the game keeps the graphics card busy, an LED frame is skipped, never a game frame.
 - **Precise pacing**: high-resolution waitable timer, and Windows 11 power throttling (EcoQoS) is turned off for a steady LED rate.
 - **Outputs**: USB Adalight (Arduino, ESP32…) and DDP over UDP (WLED).
+- **Color fidelity**: colorimetric conversion to the LEDs' real primaries (D65 white on the wall), OKLab vibrance that revives muted colors without shifting their hue, per-zone dominant color.
 - **Colors**: linear-light or perceptual averaging, per-channel gamma, RGB gains, saturation, natural contrast, white compensation, temporal smoothing, experimental HDR.
 - **Layout**: LEDs per side, offset, direction, free zones and positions, calibration patterns.
 - **In-game tracking**: game FPS (DirectX, Vulkan, OpenGL), 1% low and frame time (ETW, like PresentMon), shown in the app and in an overlay that LEDs and screenshots never see.

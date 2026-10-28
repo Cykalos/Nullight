@@ -1,4 +1,4 @@
-# Guide des réglages — Nullight 0.6.3
+# Guide des réglages — Nullight
 
 Ouvrir **Nullight.exe** dans le dossier complet. Quitter l'ancienne version de Nullight et Hyperion avant d'utiliser COM4 : un port série ne peut pas être ouvert par deux logiciels à la fois. Cette version conserve une copie des réglages de la version précédente, sans modifier son dossier.
 
@@ -102,6 +102,21 @@ Le fond Nebula est animé tant que Nullight est visible au premier plan. Il se f
 Le menu de gauche est replié en icônes au démarrage. Survole la colonne pour afficher les noms des pages ; elle se replie quand le pointeur la quitte. Le contenu utilise automatiquement la place libérée.
 
 Clique une liste pour afficher ses choix. Les flèches du clavier changent la sélection ; F4 ouvre ou ferme la liste, Entrée valide et Échap ferme. Pour le port USB, tu peux également saisir directement COM4 ou un autre port.
+
+## Fidélité des couleurs (0.9.0)
+
+Dans Couleurs > Calibration avancée. Le bouton **Rendu fidèle recommandé** règle : WS2812B / SK6812 standard, correction 100 %, vibrance 40 %, couleur dominante 30 %, saturation 1, compensation du blanc 0 %.
+
+| Paramètre | Rôle et valeurs |
+|---|---|
+| Type de LED | Couleurs de base du ruban. Les LED adressables ont un blanc natif très bleuté et un vert plus pur que celui de l'écran. Nullight convertit chaque couleur de l'écran en ce que les puces rouge, verte et bleue doivent émettre pour donner la même teinte : le blanc de l'écran devient un blanc neutre (D65) sur le mur, avec environ 35 à 55 % du bleu. « Standard » convient à la plupart des WS2812B / SK6812. Si le blanc reste bleuté, choisir « blanc très bleuté » ; s'il jaunit, « blanc peu bleuté ». |
+| Correction des LED | 0 à 100 %. Force de cette conversion ; 0 retrouve l'ancien rendu. |
+| Vibrance | 0 à 100 %. Rend plus colorées les couleurs pâles (ciel, coucher de soleil, brume) dans l'espace OKLab, sans changer leur teinte. Les couleurs déjà vives et les gris ne bougent pas. Un ciel très clair est légèrement assombri plutôt que blanchi. |
+| Couleur dominante | 0 à 100 %. Calculé sur le GPU : dans chaque zone, un pixel coloré compte jusqu'à 9 fois plus qu'un pixel gris. Un néon au bord d'une route grise reste coloré. |
+
+Avec la conversion activée, la compensation du blanc est rarement utile : commencer à 0 %, et monter à 25 % seulement si les blancs dominent encore. La saturation peut rester à 1, la vibrance la remplace pour les couleurs pâles. Les gains RGB s'appliquent après la conversion : ils servent aux petites retouches de teinte du blanc sur le mur.
+
+L'aperçu « Après réglages » tient compte du type de LED : il montre la couleur que le ruban doit émettre, pas les valeurs envoyées.
 
 ## Compensation du blanc (%)
 

@@ -1,10 +1,17 @@
-NULLIGHT 0.8.1 — VERSION DE TEST WINDOWS
+NULLIGHT 0.9.0 — VERSION DE TEST WINDOWS
 
 Quitte l'ancienne version et Hyperion pour libérer COM4.
 Lance Nullight.exe en conservant les autres fichiers de ce dossier.
 Tes réglages enregistrés précédemment sont conservés.
 Appliquer et démarrer lance l'Ambilight ; réduis ensuite la fenêtre pour jouer.
 Arrêter et éteindre arrête la capture et tente d'éteindre le ruban.
+
+COULEURS FIDÈLES — 0.9.0
+Les couleurs sont converties vers les vraies teintes des LED :
+même blanc et mêmes couleurs que l'écran. Les couleurs pâles
+(coucher de soleil) sont ravivées sans changer de teinte.
+Couleurs > Calibration avancée > « Rendu fidèle recommandé ».
+Baisse la compensation du blanc à 0-25 % avec ce nouveau rendu.
 
 COMPTEUR DE FPS — 0.8.1
 Le jeu ne disparaît plus par intermittence du compteur.

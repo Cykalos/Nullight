@@ -3,6 +3,46 @@
 Chaque version est décrite en français puis en anglais.
 Each version is described in French, then in English.
 
+## 0.9.0 — 2026-10-28
+
+### Français
+
+**Fidélité des couleurs**
+- **Conversion colorimétrique vers les LED.** Les LED adressables n'ont pas les couleurs de base d'un écran : leur blanc natif est très bleuté (x ≈ 0,24–0,29 ; y ≈ 0,21–0,27, contre 0,313 / 0,329 pour le blanc D65) et leur vert plus pur. Nullight convertit maintenant chaque couleur, en lumière linéaire, avec une matrice 3 × 3 calculée à partir des couleurs mesurées des puces. Le ruban émet ainsi la même teinte que l'écran, et le blanc de l'écran devient un blanc neutre sur le mur. Trois profils : WS2812B / SK6812 standard, blanc très bleuté (mesure au colorimètre d'un panneau WS2812B), blanc peu bleuté (fiche technique WS2812B). Réglage de force de 0 à 100 %.
+- **Vibrance (OKLab).** Elle rend plus colorées les couleurs pâles, comme un ciel de coucher de soleil, sans changer leur teinte, contrairement à la saturation. Elle ne touche ni aux gris ni aux couleurs déjà vives. Si une couleur très claire ne peut pas gagner en couleur à pleine luminosité, elle est légèrement assombrie plutôt que blanchie.
+- **Couleur dominante (GPU).** Dans chaque zone, les pixels colorés pèsent jusqu'à 9 fois plus que les gris : un néon au bord d'une route grise garde sa couleur.
+- Bouton **Rendu fidèle recommandé** dans la calibration avancée.
+- L'aperçu « Après réglages » montre la couleur que le ruban doit émettre, profil de LED compris.
+- Les mires et repères de test ne sont jamais convertis.
+
+**Réglages par défaut**
+- Les nouveaux réglages sont actifs dès cette version, y compris avec une ancienne configuration : profil standard, correction 100 %, vibrance 40 %, couleur dominante 30 %. Mettre le type de LED sur « Désactivé » retrouve l'ancien rendu.
+- Avec la conversion, la compensation du blanc devrait être réduite : 0 à 25 % au lieu de 100 %.
+
+**Tests**
+- Pour chaque profil, le blanc de l'écran donne exactement le blanc D65 sur les LED, et les couleurs mélangées gardent leur chromaticité. Les verts et bleus purs de l'écran, au bord du gamut des LED, restent à moins de 0,02 près.
+- Vibrance : la teinte est conservée, les gris restent neutres, les néons changent à moins de 2 %, aucune valeur ne sort du gamut.
+- Couleur dominante : comparaison GPU/CPU sur le moteur de rendu WARP.
+
+### English
+
+**Color fidelity**
+- **Colorimetric LED conversion.** Addressable LEDs do not share a screen's primaries: their native white is very bluish (x ≈ 0.24–0.29, y ≈ 0.21–0.27 versus 0.313 / 0.329 for D65) and their green is purer. Nullight now converts every color in linear light with a 3 × 3 matrix built from the measured chromaticities of the dies, so the strip emits the screen's hue and screen white becomes neutral white on the wall. Three profiles: standard WS2812B / SK6812, very bluish white (colorimeter measurement of a WS2812B panel), slightly bluish white (WS2812B datasheet). Strength from 0 to 100%.
+- **Vibrance (OKLab).** Makes muted colors such as a sunset sky more colorful without changing their hue, unlike saturation. Greys and already vivid colors are left alone. When a very bright color cannot gain chroma at full brightness, it is dimmed slightly instead of washed out.
+- **Dominant color (GPU).** Inside each zone, colorful pixels weigh up to 9 times more than grey ones, so a neon sign next to a grey road keeps its color.
+- **Rendu fidèle recommandé** (recommended faithful rendering) button in the advanced calibration.
+- The "Après réglages" (after settings) preview shows the color the strip must emit, LED profile included.
+- Test patterns and wiring markers are never converted.
+
+**Defaults**
+- The new settings are active from this version on, including with older settings files: standard profile, 100% correction, 40% vibrance, 30% dominant color. Setting the LED type to "Désactivé" (off) restores the previous rendering.
+- With the conversion on, white compensation should be lowered: 0–25% instead of 100%.
+
+**Tests**
+- For each profile, screen white produces exact D65 white on the LEDs and mixed colors keep their chromaticity. Pure screen greens and blues, at the edge of the LED gamut, stay within 0.02.
+- Vibrance: hue kept, greys stay neutral, neon colors change by less than 2%, no value leaves the gamut.
+- Dominant color: GPU/CPU comparison on the WARP rasterizer.
+
 ## 0.8.1 — 2026-10-27
 
 ### Français
