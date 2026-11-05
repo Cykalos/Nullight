@@ -3,6 +3,46 @@
 Chaque version est décrite en français puis en anglais.
 Each version is described in French, then in English.
 
+## 0.11.0 — 2026-11-05
+
+### Français
+
+**Détection des bandes noires sur les 4 côtés**
+- Nouvelle case **Capture > Détecter les bandes noires (4 côtés)**. Les bandes en haut, en bas et sur les côtés (films 21:9, vidéos 4:3, jeux avec bandes) sont repérées en continu. Toutes les zones des LED, y compris les zones personnalisées, sont alors ramenées dans l'image : les LED ne lisent plus le noir des bandes.
+- Mesure sur la carte graphique : 128 lignes par côté, du bord jusqu'à 30 % de l'écran, et pour chaque ligne le point le plus clair parmi 24. Fonctionne en SDR, en HDR et avec un écran tourné. Seules de fines lignes de 3 pixels sont copiées en plus : la copie partielle de l'écran est conservée.
+- Garde-fous :
+  - une bande doit être symétrique (haut = bas, gauche = droite) et rester stable 1,5 s avant d'être retirée ;
+  - le retour au plein écran prend 0,3 s ;
+  - une scène sombre, des sous-titres ou un logo dans une bande, ou une image asymétrique (ciel nocturne) conservent le recadrage en cours ;
+  - les bordures de moins de 1 % sont ignorées.
+- Le suivi de la capture affiche les bandes retirées, par exemple « Bandes noires : haut/bas 13 % ». Un clic sur une case de l'aperçu encadre la zone réellement lue, bandes comprises.
+- Dans l'éditeur de disposition, une image avec bandes (capture de film) est recadrée de la même façon pour la prévisualisation.
+- Option désactivée par défaut. Avec la détection, laisser les marges manuelles à 0 %.
+
+**Tests**
+- Mesure des bandes en 2,39:1 et en 4:3, scène sombre, sous-titres, retour au plein écran, délais d'application.
+- Relevé GPU identique au calcul CPU (écran normal et tourné), et aucune LED ne lit une bande une fois l'image recadrée.
+- Chaque point de mesure est bien copié, pour les 4 rotations.
+
+### English
+
+**Black bar detection on all four sides**
+- New **Capture > Détecter les bandes noires (4 côtés)** (detect black bars, 4 sides) checkbox. Bars at the top, bottom and sides (21:9 films, 4:3 videos, games with bars) are tracked continuously. Every LED zone, custom zones included, is then mapped into the picture: the LEDs no longer read the black of the bars.
+- Measured on the graphics card: 128 lines per side, from the edge to 30% of the screen, each keeping the brightest of 24 points. Works in SDR, HDR and with a rotated screen. Only thin 3-pixel lines are copied on top: the partial screen copy is kept.
+- Safeguards:
+  - a bar must be symmetric (top = bottom, left = right) and stay stable for 1.5 s before it is removed;
+  - going back to full screen takes 0.3 s;
+  - dark scenes, subtitles or a logo inside a bar, and asymmetric images (night sky) keep the current crop;
+  - borders thinner than 1% are ignored.
+- The capture status shows the removed bars, e.g. "Bandes noires : haut/bas 13 %". Clicking a preview cell outlines the zone actually read, bars included.
+- In the layout editor, a picture with bars (film screenshot) is cropped the same way for the preview.
+- Off by default. With detection on, keep manual margins at 0%.
+
+**Tests**
+- Bar measurement for 2.39:1 and 4:3, dark scene, subtitles, return to full screen, application delays.
+- GPU probe identical to the CPU calculation (normal and rotated screen), and no LED reads a bar once the picture is cropped.
+- Every probe point is copied, for all four rotations.
+
 ## 0.10.2 — 2026-10-28
 
 ### Français

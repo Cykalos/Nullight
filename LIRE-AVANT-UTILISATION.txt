@@ -1,10 +1,15 @@
-NULLIGHT 0.10.2 — VERSION DE TEST WINDOWS
+NULLIGHT 0.11.0 — VERSION DE TEST WINDOWS
 
 Quitte l'ancienne version et Hyperion pour libérer COM4.
 Lance Nullight.exe en conservant les autres fichiers de ce dossier.
 Tes réglages enregistrés précédemment sont conservés.
 Appliquer et démarrer lance l'Ambilight ; réduis ensuite la fenêtre pour jouer.
 Arrêter et éteindre arrête la capture et tente d'éteindre le ruban.
+
+BANDES NOIRES — 0.11.0
+Capture > « Détecter les bandes noires (4 côtés) » : films 21:9,
+vidéos 4:3… les LED lisent seulement l'image, sans le noir des bandes.
+Sous-titres et scènes sombres ne font pas bouger le recadrage.
 
 PRÉVISUALISATION — 0.10.0
 Disposition des LED > « Image… » : ta capture de jeu en fond,

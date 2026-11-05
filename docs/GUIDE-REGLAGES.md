@@ -103,6 +103,15 @@ Le menu de gauche est replié en icônes au démarrage. Survole la colonne pour 
 
 Clique une liste pour afficher ses choix. Les flèches du clavier changent la sélection ; F4 ouvre ou ferme la liste, Entrée valide et Échap ferme. Pour le port USB, tu peux également saisir directement COM4 ou un autre port.
 
+## Bandes noires (0.11.0)
+
+Dans Capture, coche **Détecter les bandes noires (4 côtés)**. Les bandes d'un film 21:9, d'une vidéo 4:3 ou d'un jeu sont repérées en continu sur les quatre côtés, et les LED lisent seulement l'image. Le changement s'applique tout de suite si l'Ambilight tourne.
+
+- Une nouvelle bande doit rester stable 1,5 s avant d'être retirée. Le retour au plein écran prend 0,3 s.
+- Les scènes sombres, les sous-titres ou un logo dans une bande et les images asymétriques ne changent pas le recadrage.
+- Le suivi de la capture indique les bandes retirées (« haut/bas 13 % », « côtés 12 % »).
+- Laisse les marges manuelles à 0 % avec cette option.
+
 ## Prévisualiser avec une image (0.10.0)
 
 Dans Installation > Configurer la disposition des LED :
