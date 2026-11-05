@@ -684,8 +684,8 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
                 const size_t led=walk[edge][local];
                 // Outline on the real screen the part of the image this LED reads, for 4 s.
                 // With black bars, the LED reads its zone mapped inside the picture.
-                const auto zone=nl::mapToContent(std::vector<nl::Zone>{nl::physicalZones(activeConfig)[led]},engine.snapshot().content)[0];
-                const bool shown=screenMarkers.showZone(capturedMonitor(),zone,int(led)+1,4);
+                const auto ledZone=nl::mapToContent(std::vector<nl::Zone>{nl::physicalZones(activeConfig)[led]},engine.snapshot().content)[0];
+                const bool shown=screenMarkers.showZone(capturedMonitor(),ledZone,int(led)+1,4);
                 auto detail=std::wstring(sides[edge])+L" • LED physique "+std::to_wstring(led+1)+(shown?L" • sa zone est encadrée sur l'écran":L" • même zone sur les deux lignes");
                 nl::ui::setText(previewDetail,detail.c_str());return 0;
             }break;
