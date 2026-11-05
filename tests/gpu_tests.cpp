@@ -74,6 +74,29 @@ void gpuReferenceTests(){
         if(dominance==0)plainRed=colors[0].r;else require(colors[0].r>plainRed&&colors[0].g<grey/2,"Dominant color favors the colorful half");
     }
     std::cout<<"PASS GPU dominant color weighting (0, 50, 100 %)\n";
+    // Black bars: 12.5 % letterbox. The GPU probe must equal its CPU twin, and once the
+    // zones are mapped into the picture no LED reads the bars.
+    for(UINT y=0;y<height;++y)for(UINT x=0;x<width;++x){auto i=4*(y*width+x);const bool bar=y<height/8||y>=height-height/8;pixels[i]=bar?0:50;pixels[i+1]=bar?0:100;pixels[i+2]=bar?0:200;pixels[i+3]=255;}
+    initial={pixels.data(),width*4,0};texture.Reset();nl::check(device->CreateTexture2D(&desc,&initial,&texture),"Letterbox texture");
+    for(auto rotation:{DXGI_MODE_ROTATION_IDENTITY,DXGI_MODE_ROTATION_ROTATE90}){
+        auto sampler=[&](float u,float v){
+            if(rotation==DXGI_MODE_ROTATION_ROTATE90){const float t=u;u=v;v=1-t;}
+            const UINT x=std::min(UINT(u*width),width-1),y=std::min(UINT(v*height),height-1);const auto i=4*(y*width+x);
+            return nl::Color{pixels[i+2]/255.f,pixels[i+1]/255.f,pixels[i]/255.f};};
+        nl::Config film;film.top=4;film.right=2;film.bottom=4;film.left=2;film.blackBars=true;
+        nl::Reducer reducer(device.Get(),context.Get(),film);reducer.submit(texture.Get(),rotation);awaitResult(reducer);
+        std::vector<float> profile;require(reducer.takeProfile(profile),"Black bar profile delivered");
+        const auto expected=nl::barProfile(sampler);
+        for(size_t i=0;i<profile.size();++i)require(std::abs(profile[i]-expected[i])<1e-5f,"GPU black bar probe matches CPU");
+        const auto bars=nl::detectBars(profile);
+        if(rotation==DXGI_MODE_ROTATION_IDENTITY)require(std::abs(bars.top-.125f)<.004f&&std::abs(bars.bottom-.125f)<.004f&&bars.left==0&&bars.right==0,"GPU letterbox detected");
+        nl::BarTracker tracker;const auto content=nl::contentArea(tracker.update(bars,10));
+        reducer.setContent(content);reducer.submit(texture.Get(),rotation);const auto colors=awaitResult(reducer);
+        const auto reference=nl::sampleZones(film,sampler,content);
+        for(size_t z=0;z<colors.size();++z)require(std::abs(colors[z].r-reference[z].r)<1e-4f&&std::abs(colors[z].g-reference[z].g)<1e-4f&&std::abs(colors[z].b-reference[z].b)<1e-4f,"Zones mapped into the picture match CPU");
+        if(rotation==DXGI_MODE_ROTATION_IDENTITY)for(const auto& c:colors)require(c.r>.5f,"No LED reads a black bar");
+    }
+    std::cout<<"PASS GPU black bar probe and zone mapping\n";
     nl::Config c;nl::Reducer ring(device.Get(),context.Get(),c);
     require(ring.submit(texture.Get(),DXGI_MODE_ROTATION_IDENTITY),"ring 1");require(ring.submit(texture.Get(),DXGI_MODE_ROTATION_IDENTITY),"ring 2");require(ring.submit(texture.Get(),DXGI_MODE_ROTATION_IDENTITY),"ring 3");require(!ring.submit(texture.Get(),DXGI_MODE_ROTATION_IDENTITY),"bounded GPU ring must drop");awaitResult(ring);
     std::vector<uint16_t> half(width*height*4,0x3c00);desc.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;

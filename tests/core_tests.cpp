@@ -319,6 +319,49 @@ int main(int argc,char** argv){try{
         require(plainFrame.size()==3&&ledFrame!=plainFrame,"picture test frame uses the full color pipeline");
         rejects([]{nl::sampleZones(nl::ReferenceImage{2,2,{1,2,3}},nl::Config{});},"inconsistent picture rejected");
     }
+    {
+        // Black bars: letterbox 2.39:1 on 16:9 (12.8 % top and bottom), pillarbox 4:3.
+        auto frame=[](float top,float bottom,float left,float right,float level){
+            return [=](float u,float v){const bool bar=v<top||v>1-bottom||u<left||u>1-right;const float x=bar?.02f:level;return nl::Color{x,x*.8f,x*.6f};};};
+        auto movie=nl::detectBars(nl::barProfile(frame(.128f,.128f,0,0,.6f)));
+        require(near(movie.top,.128f,.004f)&&near(movie.bottom,.128f,.004f)&&near(movie.left,0)&&near(movie.right,0),"letterbox measured on each side");
+        auto old=nl::detectBars(nl::barProfile(frame(0,0,.125f,.125f,.6f)));
+        require(near(old.left,.125f,.004f)&&near(old.right,.125f,.004f)&&near(old.top,0),"pillarbox measured on each side");
+        auto dark=nl::detectBars(nl::barProfile(frame(.128f,.128f,0,0,.05f)));
+        require(dark.top<0&&dark.bottom<0&&dark.left<0,"dark scene gives no information");
+        nl::BarTracker tracker;nl::Bars applied;
+        for(int i=0;i<40;++i)applied=tracker.update(movie,1/30.f); // 1.33 s
+        require(applied.top==0,"a new bar waits 1.5 s before cropping");
+        for(int i=0;i<10;++i)applied=tracker.update(movie,1/30.f);
+        require(near(applied.top,.128f,.004f)&&near(applied.bottom,applied.top),"stable letterbox applied symmetrically");
+        auto subtitles=movie;subtitles.bottom=.02f;
+        for(int i=0;i<90;++i)applied=tracker.update(subtitles,1/30.f);
+        require(near(applied.top,.128f,.004f),"subtitles in the bottom bar keep the crop");
+        for(int i=0;i<90;++i)applied=tracker.update(dark,1/30.f);
+        require(near(applied.top,.128f,.004f),"dark scene keeps the crop");
+        const nl::Bars full{0,0,0,0};
+        for(int i=0;i<10;++i)applied=tracker.update(full,1/30.f);
+        require(applied.top==0&&applied.bottom==0,"returning to full screen restores within 0.33 s");
+        // Zones follow the picture; regions cover every probe pixel, any rotation.
+        const auto content=nl::contentArea({.128f,.128f,.1f,.1f});
+        const auto mapped=nl::mapToContent(std::vector<nl::Zone>{{0,0,1,.08f}},content);
+        require(near(mapped[0].top,.128f)&&near(mapped[0].bottom,.128f+.08f*(1-.256f))&&near(mapped[0].left,.1f)&&near(mapped[0].right,.9f),"zones mapped into the picture");
+        for(int rotation:{1,2,3,4}){
+            const uint32_t w=rotation%2?1920u:1080u,h=rotation%2?1080u:1920u;const auto regions=nl::barDetectionRegions(w,h,rotation);
+            for(int line=0;line<4*nl::barLines;line+=7)for(int j=0;j<nl::barSamples;++j){
+                auto [u,v]=nl::barProbe(line,j);if(rotation==2){float t=u;u=v;v=1-t;}else if(rotation==3){u=1-u;v=1-v;}else if(rotation==4){float t=u;u=1-v;v=t;}
+                const uint32_t x=std::min(uint32_t(u*w),w-1),y=std::min(uint32_t(v*h),h-1);bool covered=false;
+                for(const auto& r:regions)covered=covered||(x>=r.left&&x<r.right&&y>=r.top&&y<r.bottom);
+                require(covered,"every bar probe pixel is copied");
+            }
+        }
+        // Picture preview: a letterboxed screenshot gives the colors of the picture only.
+        nl::ReferenceImage film{320,180,std::vector<uint32_t>(320*180,0)};
+        for(int y=23;y<157;++y)for(int x=0;x<320;++x)film.pixels[size_t(y)*320+x]=0xC08040;
+        nl::Config cinema;cinema.top=10;cinema.right=6;cinema.bottom=10;cinema.left=6;cinema.blackBars=true;
+        for(const auto& zone:nl::sampleZones(film,cinema))require(near(zone.r,nl::srgbToLinear(192/255.f),1e-4f),"letterboxed picture: every LED reads the film");
+        cinema.blackBars=false;require(nl::sampleZones(film,cinema)[0].r<.01f,"without detection the top LEDs read the bar");
+    }
     constexpr int iterations=20000;size_t consumed=0;
     const auto begin=std::chrono::steady_clock::now();
     for(int i=0;i<iterations;++i){nl::smooth(state,colors,.3f);auto bytes=nl::encode(state,c);auto packets=nl::ddpPackets(bytes,1);consumed+=packets[0][10];}

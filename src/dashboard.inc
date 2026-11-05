@@ -132,7 +132,9 @@ void createInterface(){
     label(L"Règle la distance lue vers le centre, séparément sur les deux axes.",256,322,554,27);
     auto perf=button(L"Cadences, précision et lissage…",256,367,554,108);nl::ui::tooltip(perf,L"Choisis combien de fois l'écran est analysé, combien de messages sont envoyés au ruban et à quelle vitesse il passe d'une couleur à l'autre. Ces réglages ne sont pas les FPS du jeu.");
     fieldAt(16,443,L"Marge gauche / droite (%)");fieldAt(17,493,L"Marge haut / bas (%)");fieldAt(21,543,L"Blanc HDR (nits, expérimental)");
-    label(L"Les marges sont grisées lorsque des zones personnalisées sont utilisées.",256,590,554,44);
+    blackBarsToggle=control(L"BUTTON",L"Détecter les bandes noires (4 côtés)",BS_AUTOCHECKBOX|WS_TABSTOP,256,592,554,25,126);
+    SendMessageW(blackBarsToggle,BM_SETCHECK,setting(L"blackBars",L"0")==L"1"?BST_CHECKED:BST_UNCHECKED,0);
+    nl::ui::tooltip(blackBarsToggle,L"Films en 21:9, vidéos 4:3, jeux avec bandes : les bandes noires en haut, en bas et sur les côtés sont repérées en continu, et les LED lisent seulement l'image. Une nouvelle bande doit rester stable 1,5 s avant d'être retirée ; le retour au plein écran prend 0,3 s. Les scènes sombres, les sous-titres et les logos dans une bande ne changent rien. Avec cette option, laisse les marges à 0 %. Les marges sont grisées avec des zones personnalisées.");
     buildingPage=4;
     label(L"OVERLAY EN JEU",256,143,554);
     overlayToggle=control(L"BUTTON",L"Afficher l'overlay FPS par-dessus le jeu",BS_AUTOCHECKBOX|WS_TABSTOP,256,183,554,25,120);
