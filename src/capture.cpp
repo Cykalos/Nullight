@@ -30,7 +30,14 @@ static constexpr char shaderSource[]=R"hlsl(
 Texture2D<float4> image : register(t0);
 StructuredBuffer<float4> zones : register(t1);
 RWStructuredBuffer<float4> colors : register(u0);
-cbuffer Settings : register(b0) { uint width; uint height; uint rotation; uint samples; uint hdr; float whiteNits; uint averaging; float dominance; };
+cbuffer Settings : register(b0) { uint width; uint height; uint rotation; uint samples; uint hdr; float whiteNits; uint averaging; float dominance; float4 content; uint profileBase; uint3 padding; };
+// Desktop Duplication surfaces remain unrotated. Convert display UV to surface UV.
+float2 toSurface(float2 uv) {
+    if(rotation==2) return float2(uv.y,1-uv.x);
+    if(rotation==3) return 1-uv;
+    if(rotation==4) return float2(1-uv.y,uv.x);
+    return uv;
+}
 // xyz: weighted color sum, w: weight sum.
 groupshared float4 sums[64];
 float3 toLinear(float3 v) {
@@ -51,10 +58,8 @@ void main(uint3 group:SV_GroupID, uint lane:SV_GroupIndex) {
     float4 sum=0;
     for(uint i=lane;i<samples;i+=64) {
         float2 uv=lerp(zone.xy,zone.zw,(float2(i%side,i/side)+0.5)/side);
-        // Desktop Duplication surfaces remain unrotated. Convert display UV to surface UV.
-        if(rotation==2) uv=float2(uv.y,1-uv.x);
-        else if(rotation==3) uv=1-uv;
-        else if(rotation==4) uv=float2(1-uv.y,uv.x);
+        // Zones are defined on the whole screen; black bars shrink them into the picture.
+        uv=toSurface(content.xy+uv*content.zw);
         uint2 p=min(uint2(uv*float2(width,height)),uint2(width-1,height-1));
         float3 value=max(image.Load(int3(p,0)).rgb,0);
         if(hdr!=0) {
@@ -83,21 +88,48 @@ void main(uint3 group:SV_GroupID, uint lane:SV_GroupIndex) {
         colors[group.x]=float4(mean,1);
     }
 }
-)hlsl";
-static ID3DBlob* compiledShader() {
-    // Compile once per process, including across display/capture reconnections.
-    static ComPtr<ID3DBlob> code=[] {
-        ComPtr<ID3DBlob> compiled,errors;
-        const auto hr=D3DCompile(shaderSource,sizeof(shaderSource)-1,"Nullight reducer",nullptr,nullptr,"main","cs_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&compiled,&errors);
-        if(FAILED(hr)&&errors)throw std::runtime_error(static_cast<const char*>(errors->GetBufferPointer()));
-        check(hr,"Compilation du calcul GPU");return compiled;
-    }();
-    return code.Get();
+// Black bar probe: 4 sides x 128 lines from the edge to 30 % of the screen, each the
+// brightest of 24 points over the middle 80 % (same positions as nl::barProbe).
+// One group handles 4 lines with 32 lanes each; results follow the zone colors.
+groupshared float peaks[128];
+[numthreads(128,1,1)]
+void bars(uint3 group:SV_GroupID, uint lane:SV_GroupIndex) {
+    uint probe=group.x*4+lane/32, j=lane%32;
+    float peak=0;
+    if(j<24) {
+        uint edge=probe/128, k=probe%128;
+        float t=(k+0.5)/128*0.3, s=0.1+0.8*(j+0.5)/24;
+        float2 uv=edge==0?float2(s,t):edge==1?float2(s,1-t):edge==2?float2(t,s):float2(1-t,s);
+        uv=toSurface(uv);
+        uint2 p=min(uint2(uv*float2(width,height)),uint2(width-1,height-1));
+        float3 v=max(image.Load(int3(p,0)).rgb,0);
+        if(hdr!=0) v=toSrgb(v*80.0/whiteNits); // Display-referred, like SDR pixels.
+        peak=max(v.r,max(v.g,v.b));
+    }
+    peaks[lane]=peak;
+    GroupMemoryBarrierWithGroupSync();
+    for(uint stride=16;stride>0;stride/=2) {
+        if(j<stride) peaks[lane]=max(peaks[lane],peaks[lane+stride]);
+        GroupMemoryBarrierWithGroupSync();
+    }
+    if(lane==0) colors[profileBase+group.x]=float4(peaks[0],peaks[32],peaks[64],peaks[96]);
 }
+)hlsl";
+static ComPtr<ID3DBlob> compile(const char* entry) {
+    ComPtr<ID3DBlob> compiled,errors;
+    const auto hr=D3DCompile(shaderSource,sizeof(shaderSource)-1,"Nullight reducer",nullptr,nullptr,entry,"cs_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&compiled,&errors);
+    if(FAILED(hr)&&errors)throw std::runtime_error(static_cast<const char*>(errors->GetBufferPointer()));
+    check(hr,"Compilation du calcul GPU");return compiled;
+}
+// Compile once per process, including across display/capture reconnections.
+static ID3DBlob* compiledShader() { static auto code=compile("main"); return code.Get(); }
+static ID3DBlob* compiledBarShader() { static auto code=compile("bars"); return code.Get(); }
+constexpr UINT barGroups=4*barLines/4; // float4 results appended after the zone colors.
 Reducer::Reducer(ID3D11Device* device,ID3D11DeviceContext* context,const Config& c):device_(device),context_(context),config_(c) {
     auto zones=makeZones(c);
     const auto code=compiledShader();
     check(device_->CreateComputeShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&shader_),"Creation du calcul GPU");
+    if(c.blackBars){const auto bars=compiledBarShader();check(device_->CreateComputeShader(bars->GetBufferPointer(),bars->GetBufferSize(),nullptr,&barShader_),"Creation de la detection des bandes noires");}
     D3D11_BUFFER_DESC bd{};
     bd.ByteWidth=UINT(zones.size()*sizeof(Zone)); bd.Usage=D3D11_USAGE_IMMUTABLE;
     bd.BindFlags=D3D11_BIND_SHADER_RESOURCE; bd.MiscFlags=D3D11_RESOURCE_MISC_BUFFER_STRUCTURED; bd.StructureByteStride=sizeof(Zone);
@@ -105,12 +137,13 @@ Reducer::Reducer(ID3D11Device* device,ID3D11DeviceContext* context,const Config&
     check(device_->CreateBuffer(&bd,&data,&zones_),"Zones GPU");
     check(device_->CreateShaderResourceView(zones_.Get(),nullptr,&zoneView_),"Vue zones GPU");
     bd.Usage=D3D11_USAGE_DEFAULT; bd.BindFlags=D3D11_BIND_UNORDERED_ACCESS;
+    bd.ByteWidth=UINT((zones.size()+(c.blackBars?barGroups:0))*sizeof(float)*4);
     check(device_->CreateBuffer(&bd,nullptr,&result_),"Resultat GPU");
     check(device_->CreateUnorderedAccessView(result_.Get(),nullptr,&resultView_),"Vue resultat GPU");
     bd.BindFlags=0; bd.Usage=D3D11_USAGE_STAGING; bd.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
     bd.MiscFlags=0; bd.StructureByteStride=0;
     for(auto& s:slots_) check(device_->CreateBuffer(&bd,nullptr,&s.buffer),"Lecture asynchrone GPU");
-    bd={}; bd.ByteWidth=32; bd.Usage=D3D11_USAGE_DEFAULT; bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+    bd={}; bd.ByteWidth=64; bd.Usage=D3D11_USAGE_DEFAULT; bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
     check(device_->CreateBuffer(&bd,nullptr,&constants_),"Parametres GPU");
 }
 bool Reducer::submit(ID3D11Texture2D* texture,DXGI_MODE_ROTATION rotation) {
@@ -125,10 +158,14 @@ bool Reducer::submit(ID3D11Texture2D* texture,DXGI_MODE_ROTATION rotation) {
         check(device_->CreateTexture2D(&copy,nullptr,&input_),"Texture de capture GPU");
         check(device_->CreateShaderResourceView(input_.Get(),nullptr,&inputView_),"Vue de capture GPU");
     }
-    if(regions_.empty()||regionWidth_!=desc.Width||regionHeight_!=desc.Height||regionRotation_!=rotation) {
-        const auto zones=makeZones(config_);
+    const bool contentChanged=content_.left!=regionContent_.left||content_.top!=regionContent_.top||content_.right!=regionContent_.right||content_.bottom!=regionContent_.bottom;
+    if(regions_.empty()||contentChanged||regionWidth_!=desc.Width||regionHeight_!=desc.Height||regionRotation_!=rotation) {
+        const auto zones=mapToContent(makeZones(config_),content_);
         regions_=captureRegions(zones,desc.Width,desc.Height,int(rotation));
-        regionWidth_=desc.Width; regionHeight_=desc.Height; regionRotation_=rotation;
+        const bool full=regions_.size()==1&&regions_[0].right==desc.Width&&regions_[0].bottom==desc.Height;
+        // The bar probe reads thin lines across the screen: copy them too (3 px each).
+        if(barShader_&&!full)for(const auto& r:barDetectionRegions(desc.Width,desc.Height,int(rotation)))regions_.push_back(r);
+        regionWidth_=desc.Width; regionHeight_=desc.Height; regionRotation_=rotation; regionContent_=content_;
     }
     // Copy only the screen borders the zones read. Pixels outside these regions are
     // never sampled, so the rest of input_ may hold stale data.
@@ -138,15 +175,17 @@ bool Reducer::submit(ID3D11Texture2D* texture,DXGI_MODE_ROTATION rotation) {
         const D3D11_BOX box{r.left,r.top,0,r.right,r.bottom,1};
         context_->CopySubresourceRegion(input_.Get(),0,r.left,r.top,0,texture,0,&box);
     }
-    struct Constants {UINT width,height,rotation,samples,hdr; float white;UINT averaging;float dominance;};
-    static_assert(sizeof(Constants)==32);
-    Constants c{desc.Width,desc.Height,UINT(rotation),UINT(config_.samples),desc.Format==DXGI_FORMAT_R16G16B16A16_FLOAT?1u:0u,config_.hdrWhite,UINT(config_.averaging),config_.dominance};
+    struct Constants {UINT width,height,rotation,samples,hdr; float white;UINT averaging;float dominance;float content[4];UINT profileBase,padding[3];};
+    static_assert(sizeof(Constants)==64);
+    Constants c{desc.Width,desc.Height,UINT(rotation),UINT(config_.samples),desc.Format==DXGI_FORMAT_R16G16B16A16_FLOAT?1u:0u,config_.hdrWhite,UINT(config_.averaging),config_.dominance,
+                {content_.left,content_.top,content_.right-content_.left,content_.bottom-content_.top},UINT(config_.count()),{0,0,0}};
     context_->UpdateSubresource(constants_.Get(),0,nullptr,&c,0,0);
     ID3D11ShaderResourceView* srvs[]{inputView_.Get(),zoneView_.Get()};
     auto uav=resultView_.Get(); auto cb=constants_.Get();
     context_->CSSetShader(shader_.Get(),nullptr,0); context_->CSSetShaderResources(0,2,srvs);
     context_->CSSetUnorderedAccessViews(0,1,&uav,nullptr); context_->CSSetConstantBuffers(0,1,&cb);
     context_->Dispatch(UINT(config_.count()),1,1);
+    if(barShader_){context_->CSSetShader(barShader_.Get(),nullptr,0);context_->Dispatch(barGroups,1,1);}
     ID3D11ShaderResourceView* emptyViews[2]{}; ID3D11UnorderedAccessView* emptyUav=nullptr;
     context_->CSSetShaderResources(0,2,emptyViews); context_->CSSetUnorderedAccessViews(0,1,&emptyUav,nullptr);
     context_->CopyResource(slot->buffer.Get(),result_.Get()); slot->serial=++serial_;
@@ -164,6 +203,7 @@ bool Reducer::poll(std::vector<Color>& colors) {
         if(s.serial>delivered_) {
             colors.resize(config_.count()); const float* v=static_cast<const float*>(map.pData);
             for(size_t i=0;i<colors.size();++i) colors[i]={v[i*4],v[i*4+1],v[i*4+2]};
+            if(barShader_){profile_.assign(v+colors.size()*4,v+colors.size()*4+4*barLines);profileFresh_=true;}
             delivered_=s.serial; updated=true;
         }
         context_->Unmap(s.buffer.Get(),0); s.serial=0;
@@ -193,11 +233,24 @@ Capture::Capture(const Config& c) {
     }
     DXGI_OUTDUPL_DESC desc{}; duplication_->GetDesc(&desc); rotation_=desc.Rotation;
     reducer_=std::make_unique<Reducer>(device_.Get(),context_.Get(),c);
+    detectBars_=c.blackBars;
 }
-bool Capture::collect(std::vector<Color>& colors) { return reducer_->poll(colors); }
+bool Reducer::takeProfile(std::vector<float>& profile) {
+    if(!profileFresh_)return false;
+    profile=profile_;profileFresh_=false;return true;
+}
+void Capture::followBars() {
+    if(!detectBars_||!reducer_->takeProfile(profile_))return;
+    LARGE_INTEGER now{},frequency{};QueryPerformanceCounter(&now);QueryPerformanceFrequency(&frequency);
+    const float seconds=lastProfile_.QuadPart?float(double(now.QuadPart-lastProfile_.QuadPart)/double(frequency.QuadPart)):0.f;
+    lastProfile_=now;
+    reducer_->setContent(contentArea(bars_.update(detectBars(profile_),std::min(seconds,.5f))));
+}
+bool Capture::collect(std::vector<Color>& colors) { const bool fresh=reducer_->poll(colors); followBars(); return fresh; }
 bool Capture::tick(std::vector<Color>& colors,bool* submitted) {
     if(submitted) *submitted=false;
     bool changed=reducer_->poll(colors);
+    followBars();
     ComPtr<IDXGIResource> resource; DXGI_OUTDUPL_FRAME_INFO info{};
     const auto hr=duplication_->AcquireNextFrame(0,&info,&resource);
     if(hr==DXGI_ERROR_WAIT_TIMEOUT) return changed;

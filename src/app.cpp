@@ -36,6 +36,7 @@ struct Snapshot {
     std::vector<nl::Color> colors;
     std::vector<nl::Color> capturedColors;
     std::vector<nl::Color> capturedTarget;
+    nl::Zone content{0,0,1,1}; // Picture inside the detected black bars.
 };
 class Engine {
     std::jthread captureThread_,outputThread_;
@@ -106,8 +107,14 @@ public:
                         {
                             std::lock_guard lock(mutex_);
                             state_.desktopFrames+=capture->takePresented();
-                            state_.capture=c.contrastStrength>0?L"DXGI + calcul GPU | Contraste naturel : "+std::to_wstring(int(std::lround(c.contrastStrength*100)))+L" %":L"DXGI + calcul GPU | dernière couleur gardée si l'image est fixe";
+                            state_.capture=L"DXGI + calcul GPU";
+                            if(c.contrastStrength>0)state_.capture+=L" | Contraste "+std::to_wstring(int(std::lround(c.contrastStrength*100)))+L" %";
                             if(c.averaging==1)state_.capture+=L" | Moyenne visuelle";
+                            if(c.blackBars){
+                                const auto b=capture->bars();state_.content=nl::contentArea(b);
+                                auto percent=[](float v){return std::to_wstring(int(std::lround(v*100)))+L" %";};
+                                state_.capture+=b.top==0&&b.left==0?std::wstring(L" | Bandes noires : aucune"):L" | Bandes noires : "+(b.top>0?L"haut/bas "+percent(b.top):std::wstring())+(b.top>0&&b.left>0?L", ":L"")+(b.left>0?L"côtés "+percent(b.left):std::wstring());
+                            }
                             state_.captureMs=duration<double,std::milli>(steady_clock::now()-begin).count();
                         }
                         if(submitted&&!stop.stop_requested()){
@@ -201,6 +208,7 @@ nl::Config extraSettings;
 bool hasConfig=false;
 HWND patternWindow=nullptr;
 // In-game tracking page, overlay and notification area.
+HWND blackBarsToggle=nullptr; // Capture page: letterbox / pillarbox detection.
 HWND overlayToggle=nullptr,overlayMonitorControl=nullptr,overlayCornerControl=nullptr,elevateButton=nullptr,trayToggle=nullptr,telemetryText=nullptr,overlayState=nullptr,ringToggle=nullptr;
 nl::Overlay overlay;
 nl::ScreenMarkers screenMarkers; // LED zone outline and LED color ring on the captured screen.
@@ -365,9 +373,11 @@ void saveSettings() {
     WritePrivateProfileStringW(L"Nullight",L"captureFps",std::to_wstring(extraSettings.captureFps).c_str(),path.c_str());
     WritePrivateProfileStringW(L"Nullight",L"averaging",std::to_wstring(extraSettings.averaging).c_str(),path.c_str());
     WritePrivateProfileStringW(L"Nullight",L"ledProfile",std::to_wstring(extraSettings.ledProfile).c_str(),path.c_str());
+    WritePrivateProfileStringW(L"Nullight",L"blackBars",blackBarsToggle&&SendMessageW(blackBarsToggle,BM_GETCHECK,0,0)==BST_CHECKED?L"1":L"0",path.c_str());
 }
 nl::Config readConfig() {
     nl::Config c=extraSettings;
+    c.blackBars=blackBarsToggle&&SendMessageW(blackBarsToggle,BM_GETCHECK,0,0)==BST_CHECKED;
     auto get=[](size_t i){return textOf(fields.at(i).control);};
     auto number=[&](size_t i){auto s=get(i);std::replace(s.begin(),s.end(),L',',L'.');size_t end=0;float v=std::stof(s,&end);if(end!=s.size()||!std::isfinite(v))throw std::runtime_error("Nombre invalide dans les reglages.");return v;};
     auto integer=[&](size_t i){float v=number(i);if(v!=std::floor(v)||v<0||v>4000000)throw std::runtime_error("Ce reglage attend un nombre entier positif ou nul.");return int(v);};
@@ -418,6 +428,7 @@ void exportReport() {
         <<"\nCapture demandee: "<<activeConfig.captureFps<<"\nDecalage: "<<activeConfig.offset<<"\nSens inverse: "<<activeConfig.reverse<<"\nZones personnalisees: "<<activeConfig.customZones.size()
         <<"\nOrdre RGB: "<<activeConfig.order<<"\nSaturation: "<<activeConfig.saturation<<"\nGamma RGB: "<<activeConfig.channelGamma.r<<"/"<<activeConfig.channelGamma.g<<"/"<<activeConfig.channelGamma.b<<"\n";
     if(hasConfig)out<<"Compensation du blanc (%): "<<activeConfig.whiteCompensation*100<<"\n";
+    if(hasConfig)out<<"Detection des bandes noires: "<<(activeConfig.blackBars?"oui":"non")<<"\n";
     if(hasConfig)out<<"Profil LED: "<<activeConfig.ledProfile<<"\nCorrection des LED (%): "<<activeConfig.ledCorrection*100<<"\nVibrance (%): "<<activeConfig.vibrance*100<<"\nCouleur dominante (%): "<<activeConfig.dominance*100<<"\n";
     if(hasConfig)out<<"Contraste naturel (%): "<<activeConfig.contrastStrength*100<<"\n";
     if(hasConfig)out<<"Calcul des couleurs: "<<(activeConfig.averaging==1?"moyenne visuelle":"moyenne lumineuse")<<"\nGamma global: "<<activeConfig.gamma<<"\n";
@@ -554,7 +565,7 @@ int verifyUILayout(HWND window){
     void* pixels=nullptr;auto bitmap=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&pixels,nullptr,0);auto previous=SelectObject(dc,bitmap);int errors=0;
     auto utf8=[](const std::wstring& w){int n=WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),nullptr,0,nullptr,nullptr);std::string v(size_t(n),'\0');WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),v.data(),n,nullptr,nullptr);return v;};
     // Longest texts these fields show at run time, so the fit check covers them.
-    nl::ui::setText(statusWindow,L"DXGI + calcul GPU | Contraste naturel : 40 % | Moyenne visuelle\nAdalight : trames USB écrites (réception non confirmée)\nImages nouvelles : 30.1/s | Sortie : 34.2/s | Capture CPU : 0.2 ms | Reconnexions : 0\nUSB : plafond prudent 34.9 trames/s à ce débit.");
+    nl::ui::setText(statusWindow,L"DXGI + calcul GPU | Contraste 40 % | Moyenne visuelle | Bandes noires : haut/bas 13 %, côtés 12 %\nAdalight : trames USB écrites (réception non confirmée)\nImages nouvelles : 30.1/s | Sortie : 34.2/s | Capture CPU : 0.2 ms | Reconnexions : 0\nUSB : plafond prudent 34.9 trames/s à ce débit.");
     nl::ui::setText(telemetryText,L"CarXStreet  ·  mesure pilote\nFPS  144    1 % bas  98\nTemps d'image  6,9 ms\nÉcran  144 images/s\nCapture  30/s    LED  35/s");
     nl::ui::setText(overlayState,L"Overlay actif. Ce Windows ne permet pas de l'exclure de la capture : il est placé hors des zones lues par les LED.\nFPS du jeu : relance Nullight en administrateur.");
     nl::ui::setText(previewDetail,L"Gauche • LED physique 86 • sa zone est encadrée sur l'écran");
@@ -643,6 +654,10 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             if(LOWORD(wp)==123&&HIWORD(wp)==BN_CLICKED){relaunchElevated(hwnd);return 0;}
             if(LOWORD(wp)==124&&HIWORD(wp)==BN_CLICKED){if(interfaceReady)saveOverlaySettings();return 0;}
             if(LOWORD(wp)==125&&HIWORD(wp)==BN_CLICKED){applyRing();return 0;}
+            if(LOWORD(wp)==126&&HIWORD(wp)==BN_CLICKED){ // Takes effect at once when the Ambilight runs.
+                if(engine.running()&&activeMode==0)SendMessageW(hwnd,WM_COMMAND,MAKEWPARAM(101,BN_CLICKED),0);else if(interfaceReady)saveSettings();
+                return 0;
+            }
             if(HIWORD(wp)==BN_CLICKED)switch(LOWORD(wp)) {
                 case 101: {auto c=readConfig();saveSettings();engine.start(c,selection(modeControl));activeMode=selection(modeControl);activeConfig=c;hasConfig=true;refreshSummary();showPage(0);return 0;}
                 case 102: {engine.stop();nl::ui::setText(statusWindow,engine.snapshot().output.c_str());refreshSummary();InvalidateRect(hwnd,nullptr,FALSE);return 0;}
@@ -668,7 +683,9 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
                 const wchar_t* sides[]{L"Haut",L"Droite",L"Bas",L"Gauche"};
                 const size_t led=walk[edge][local];
                 // Outline on the real screen the part of the image this LED reads, for 4 s.
-                const bool shown=screenMarkers.showZone(capturedMonitor(),nl::physicalZones(activeConfig)[led],int(led)+1,4);
+                // With black bars, the LED reads its zone mapped inside the picture.
+                const auto zone=nl::mapToContent(std::vector<nl::Zone>{nl::physicalZones(activeConfig)[led]},engine.snapshot().content)[0];
+                const bool shown=screenMarkers.showZone(capturedMonitor(),zone,int(led)+1,4);
                 auto detail=std::wstring(sides[edge])+L" • LED physique "+std::to_wstring(led+1)+(shown?L" • sa zone est encadrée sur l'écran":L" • même zone sur les deux lignes");
                 nl::ui::setText(previewDetail,detail.c_str());return 0;
             }break;

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <span>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,7 @@ struct Config {
     float ledCorrection = 1; // 0..1 blend between no conversion and full colorimetric conversion.
     float vibrance = 0;      // 0..1: OKLab chroma boost for muted colors, hue and lightness kept.
     float dominance = 0;     // 0..1: colorful pixels weigh more in each zone average (GPU).
+    bool blackBars = false;  // Detect letterbox / pillarbox bars on all four sides.
     Color gain{1,1,1};
     float black = .003f;
     float hdrWhite = 203;
@@ -57,6 +59,34 @@ void writeZones(const std::wstring& file,std::span<const Zone> zones);
 // Calibration reference is expressed in displayed sRGB, not device PWM.
 Color referenceColor(float x,float y,int style);
 std::vector<uint8_t> layoutTestFrame(const Config& config,int selected,bool identify,int style);
+// Black bar detection (letterbox, pillarbox, windowbox).
+// Each side is probed by barLines lines from the edge toward the centre, up to
+// barReach of the screen; each line takes the brightest of barSamples points spread
+// over the middle 80 % of the other axis. The GPU and the CPU preview sample the
+// same positions. Profile layout: top, bottom, left, right; index 0 at the edge.
+constexpr int barLines = 128, barSamples = 24;
+constexpr float barReach = .3f, barThreshold = .09f; // sRGB level counted as black (~23/255).
+constexpr float barLinePosition(int k) { return (k + .5f) / barLines * barReach; }
+constexpr float barSamplePosition(int j) { return .1f + .8f * (j + .5f) / barSamples; }
+struct Bars { float top = 0, bottom = 0, left = 0, right = 0; };
+// Display coordinates (u, v) of probe line `line` (0..4*barLines-1), sample `sample`.
+std::pair<float,float> barProbe(int line, int sample);
+std::vector<float> barProfile(const std::function<Color(float,float)>& srgbAt);
+// Per side: bar thickness (fraction of the screen), or -1 when the side is black
+// all the way to barReach (dark scene: no information).
+Bars detectBars(std::span<const float> profile);
+// Applies a detected bar size only when it is symmetric (top = bottom, left = right),
+// known, and stable: 1.5 s for a thicker bar, 0.3 s for a thinner one. Dark scenes,
+// subtitles or logos in a bar and asymmetric images keep the current crop.
+class BarTracker {
+    float current_[2]{}, pending_[2]{-1, -1}, timer_[2]{};
+public:
+    Bars update(const Bars& detected, float seconds);
+    Bars current() const { return {current_[0], current_[0], current_[1], current_[1]}; }
+    void reset() { *this = BarTracker{}; }
+};
+Zone contentArea(const Bars& bars); // Visible picture inside the bars.
+std::vector<Zone> mapToContent(std::span<const Zone> zones, const Zone& content);
 // A picture used to preview the LEDs: sRGB pixels 0x00RRGGBB, rows top to bottom.
 struct ReferenceImage { int width = 0, height = 0; std::vector<uint32_t> pixels; };
 // CPU twin of the GPU reducer: same sample grid, averaging mode and dominant-color
@@ -64,6 +94,10 @@ struct ReferenceImage { int width = 0, height = 0; std::vector<uint32_t> pixels;
 // order, linear light. srgbAt receives display coordinates (0..1) and returns sRGB.
 std::vector<Color> sampleZones(const Config& config, const std::function<Color(float,float)>& srgbAt);
 std::vector<Color> sampleZones(const ReferenceImage& image, const Config& config);
+// Same, with the zones mapped into a content rectangle (black bars removed).
+std::vector<Color> sampleZones(const Config& config, const std::function<Color(float,float)>& srgbAt, const Zone& content);
+// Content rectangle of a single picture when black bar detection is on (no delay).
+Zone pictureContent(const ReferenceImage& image, const Config& config);
 // LED bytes for a picture with every color setting (LED profile, vibrance,
 // brightness...), exactly as the capture would send them. Physical order.
 std::vector<uint8_t> imageTestFrame(const ReferenceImage& image, const Config& config);
@@ -123,4 +157,6 @@ struct PixelRect { uint32_t left{}, top{}, right{}, bottom{}; };
 struct FrameStats { double fps{}, frameMs{}, lowFps{}; size_t frames{}; };
 FrameStats frameStats(std::span<const double> timestamps, double now, double window = 1.0);
 std::vector<PixelRect> captureRegions(std::span<const Zone> zones, uint32_t width, uint32_t height, int rotation, uint32_t tile = 32);
+// Surface pixels the GPU probe reads (3-pixel lines), for the partial copy.
+std::vector<PixelRect> barDetectionRegions(uint32_t width, uint32_t height, int rotation);
 }

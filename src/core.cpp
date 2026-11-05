@@ -76,7 +76,10 @@ std::vector<uint8_t> layoutTestFrame(const Config& config,int selected,bool iden
     return encode(colors,output);
 }
 std::vector<Color> sampleZones(const Config& config,const std::function<Color(float,float)>& srgbAt){
-    const auto zones=makeZones(config);
+    return sampleZones(config,srgbAt,Zone{0,0,1,1});
+}
+std::vector<Color> sampleZones(const Config& config,const std::function<Color(float,float)>& srgbAt,const Zone& content){
+    const auto zones=mapToContent(makeZones(config),content);
     const int side=config.samples==64?8:config.samples==256?16:32,samples=side*side;
     std::vector<Color> result(zones.size());
     for(size_t z=0;z<zones.size();++z){
@@ -94,14 +97,84 @@ std::vector<Color> sampleZones(const Config& config,const std::function<Color(fl
     }
     return result;
 }
-std::vector<Color> sampleZones(const ReferenceImage& image,const Config& config){
+namespace {
+std::function<Color(float,float)> pictureSampler(const ReferenceImage& image){
     if(image.width<1||image.height<1||image.pixels.size()!=size_t(image.width)*size_t(image.height))throw std::runtime_error("Image de reference invalide.");
-    return sampleZones(config,[&](float u,float v){
-        // Same pixel addressing as the GPU: floor(uv * size), clamped to the last pixel.
+    return [&image](float u,float v){
         const int x=std::min(int(u*image.width),image.width-1),y=std::min(int(v*image.height),image.height-1);
         const uint32_t p=image.pixels[size_t(y)*image.width+x];
         return Color{((p>>16)&255)/255.f,((p>>8)&255)/255.f,(p&255)/255.f};
-    });
+    };
+}
+}
+Zone pictureContent(const ReferenceImage& image,const Config& config){
+    if(!config.blackBars)return {0,0,1,1};
+    // A single picture has no history: apply the symmetric result right away.
+    BarTracker tracker;
+    return contentArea(tracker.update(detectBars(barProfile(pictureSampler(image))),10));
+}
+std::pair<float,float> barProbe(int line,int sample){
+    const int side=line/barLines,k=line%barLines;const float t=barLinePosition(k),s=barSamplePosition(sample);
+    return side==0?std::pair{s,t}:side==1?std::pair{s,1-t}:side==2?std::pair{t,s}:std::pair{1-t,s};
+}
+std::vector<float> barProfile(const std::function<Color(float,float)>& srgbAt){
+    std::vector<float> profile(4*barLines,0.f);
+    for(int line=0;line<4*barLines;++line)for(int j=0;j<barSamples;++j){
+        const auto [u,v]=barProbe(line,j);const auto c=srgbAt(u,v);
+        profile[size_t(line)]=std::max({profile[size_t(line)],c.r,c.g,c.b});
+    }
+    return profile;
+}
+Bars detectBars(std::span<const float> profile){
+    if(profile.size()!=size_t(4*barLines))throw std::runtime_error("Profil de bandes noires invalide.");
+    float sides[4];
+    for(int side=0;side<4;++side){
+        sides[side]=-1;
+        for(int k=0;k<barLines;++k)if(profile[size_t(side*barLines+k)]>barThreshold){sides[side]=float(k)/barLines*barReach;break;}
+    }
+    return {sides[0],sides[1],sides[2],sides[3]};
+}
+Bars BarTracker::update(const Bars& d,float seconds){
+    const float pairs[2][2]{{d.top,d.bottom},{d.left,d.right}};
+    for(int axis=0;axis<2;++axis){
+        const float a=pairs[axis][0],b=pairs[axis][1];
+        // Unknown side (dark scene) or asymmetric (subtitles, logo, dark sky): keep.
+        if(a<0||b<0||std::abs(a-b)>.015f){pending_[axis]=-1;continue;}
+        float target=std::min(a,b);if(target<.01f)target=0; // Ignore thin borders.
+        if(std::abs(target-current_[axis])<=.004f){pending_[axis]=-1;continue;}
+        if(pending_[axis]>=0&&std::abs(target-pending_[axis])<=.004f)timer_[axis]+=seconds;
+        else{pending_[axis]=target;timer_[axis]=seconds;}
+        // Showing more picture is safe and fast; cropping more waits for a stable image.
+        if(timer_[axis]>=(target<current_[axis]?.3f:1.5f)){current_[axis]=target;pending_[axis]=-1;}
+    }
+    return current();
+}
+Zone contentArea(const Bars& b){return {b.left,b.top,1-b.right,1-b.bottom};}
+std::vector<Zone> mapToContent(std::span<const Zone> zones,const Zone& c){
+    std::vector<Zone> mapped(zones.begin(),zones.end());const float w=c.right-c.left,h=c.bottom-c.top;
+    if(c.left==0&&c.top==0&&c.right==1&&c.bottom==1)return mapped;
+    for(auto& z:mapped)z={c.left+z.left*w,c.top+z.top*h,c.left+z.right*w,c.top+z.bottom*h};
+    return mapped;
+}
+std::vector<PixelRect> barDetectionRegions(uint32_t width,uint32_t height,int rotation){
+    if(width==0||height==0)throw std::runtime_error("Surface de capture invalide.");
+    auto map=[rotation](float u,float v){
+        if(rotation==2)return std::pair{v,1-u};if(rotation==3)return std::pair{1-u,1-v};if(rotation==4)return std::pair{1-v,u};return std::pair{u,v};
+    };
+    std::vector<PixelRect> regions;
+    auto line=[&](float u0,float v0,float u1,float v1){
+        // One display line: its fixed surface coordinate gives 3 pixels (float margin),
+        // the other axis spans the whole surface.
+        const auto a=map(u0,v0),b=map(u1,v1);
+        if(std::abs(a.first-b.first)<1e-6f){const auto x=uint32_t(std::min(double(width-1),std::floor(double(a.first)*width)));regions.push_back({x>0?x-1:0,0,std::min(width,x+2),height});}
+        else{const auto y=uint32_t(std::min(double(height-1),std::floor(double(a.second)*height)));regions.push_back({0,y>0?y-1:0,width,std::min(height,y+2)});}
+    };
+    for(int j=0;j<barSamples;++j){const float s=barSamplePosition(j);line(s,0,s,1);line(0,s,1,s);}
+    return regions;
+}
+std::vector<Color> sampleZones(const ReferenceImage& image,const Config& config){
+    const auto sampler=pictureSampler(image);
+    return sampleZones(config,sampler,pictureContent(image,config));
 }
 std::vector<uint8_t> imageTestFrame(const ReferenceImage& image,const Config& config){
     config.validate();return encode(sampleZones(image,config),config);
