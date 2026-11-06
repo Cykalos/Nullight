@@ -107,13 +107,13 @@ public:
                         {
                             std::lock_guard lock(mutex_);
                             state_.desktopFrames+=capture->takePresented();
-                            state_.capture=L"DXGI + calcul GPU";
-                            if(c.contrastStrength>0)state_.capture+=L" | Contraste "+std::to_wstring(int(std::lround(c.contrastStrength*100)))+L" %";
-                            if(c.averaging==1)state_.capture+=L" | Moyenne visuelle";
+                            // Short lines for the narrow status card (contrast and averaging
+                            // are already shown in the profile card).
+                            state_.capture=L"Capture : DXGI + calcul GPU";
                             if(c.blackBars){
                                 const auto b=capture->bars();state_.content=nl::contentArea(b);
                                 auto percent=[](float v){return std::to_wstring(int(std::lround(v*100)))+L" %";};
-                                state_.capture+=b.top==0&&b.left==0?std::wstring(L" | Bandes noires : aucune"):L" | Bandes noires : "+(b.top>0?L"haut/bas "+percent(b.top):std::wstring())+(b.top>0&&b.left>0?L", ":L"")+(b.left>0?L"côtés "+percent(b.left):std::wstring());
+                                state_.capture+=b.top==0&&b.left==0?std::wstring(L"\nBandes noires : aucune"):L"\nBandes : "+(b.top>0?L"haut/bas "+percent(b.top):std::wstring())+(b.top>0&&b.left>0?L" · ":L"")+(b.left>0?L"côtés "+percent(b.left):std::wstring());
                             }
                             state_.captureMs=duration<double,std::milli>(steady_clock::now()-begin).count();
                         }
@@ -165,7 +165,7 @@ public:
                         if(output&&now>=ready) {
                             const auto bytes=nl::encode(smoothed,encodingConfig);output->send(bytes);
                             std::lock_guard lock(mutex_);state_.sends++;
-                            state_.output=c.protocol==0?L"Simulation : aucun contrôleur commandé":c.protocol==1?L"DDP : paquets envoyés (réception non confirmée)":L"Adalight : trames USB écrites (réception non confirmée)";
+                            state_.output=c.protocol==0?L"Simulation : aucun contrôleur commandé":c.protocol==1?L"DDP : paquets réseau envoyés":L"Adalight : trames USB envoyées";
                         } else if(output) {std::lock_guard lock(mutex_);state_.output=L"Initialisation USB : attente du contrôleur…";}
                     } catch(const std::exception& e) {
                         output.reset();outputReady_=false;retry=now+seconds(5);
@@ -324,7 +324,7 @@ RECT capturedMonitor();
 // their physical positions around the screen, in the color estimated on the wall.
 bool screenShapedPreview(){return previewShape&&selection(previewShape)==1;}
 // Logical area repainted for the preview: the strip, or the whole card in screen view.
-RECT previewArea(){return screenShapedPreview()?RECT{252,292,812,520}:RECT{405,295,812,470};}
+RECT previewArea(){return screenShapedPreview()?RECT{252,292,812,612}:RECT{405,295,812,470};}
 int previewSelected=-1; // Physical LED last clicked in the screen view.
 // Screen view: one screen with the captured monitor's aspect ratio. Inside, every
 // zone at its place in the captured color; around it, one dot per LED at its
@@ -655,7 +655,7 @@ int verifyUILayout(HWND window){
     void* pixels=nullptr;auto bitmap=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&pixels,nullptr,0);auto previous=SelectObject(dc,bitmap);int errors=0;
     auto utf8=[](const std::wstring& w){int n=WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),nullptr,0,nullptr,nullptr);std::string v(size_t(n),'\0');WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),v.data(),n,nullptr,nullptr);return v;};
     // Longest texts these fields show at run time, so the fit check covers them.
-    nl::ui::setText(statusWindow,L"DXGI + calcul GPU | Contraste 40 % | Moyenne visuelle | Bandes noires : haut/bas 13 %, côtés 12 %\nAdalight : trames USB écrites (réception non confirmée) | plafond USB 34.9 trames/s\nImages nouvelles : 30.1/s | Sortie : 34.2/s | Capture CPU : 0.2 ms | Reconnexions : 0");
+    nl::ui::setText(statusWindow,L"Capture en pause : contrôleur déconnecté\nBandes : haut/bas 13 % · côtés 12 %\nAdalight : trames USB envoyées\nPlafond USB : 34.9 trames/s\nImages : 30.1/s · LED : 34.2/s\nCapture CPU : 0.2 ms\nReconnexions : 12");
     nl::ui::setText(telemetryText,L"CarXStreet  ·  mesure pilote\nFPS  144    1 % bas  98\nTemps d'image  6,9 ms\nÉcran  144 images/s\nCapture  30/s    LED  35/s");
     nl::ui::setText(overlayState,L"Overlay actif. Ce Windows ne permet pas de l'exclure de la capture : il est placé hors des zones lues par les LED.\nFPS du jeu : relance Nullight en administrateur.");
     nl::ui::setText(previewDetail,L"Gauche • LED physique 86 • sa zone est encadrée sur l'écran");
@@ -812,10 +812,10 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             const auto now=steady_clock::now();const auto s=engine.snapshot();const double dt=duration<double>(now-previous).count();
             const auto frames=s.frames>=previousFrames?s.frames-previousFrames:0;
             const auto sends=s.sends>=previousSends?s.sends-previousSends:0;
-            // Three compact lines: capture, output (with the USB ceiling), rates.
+            // One short fact per line for the side card.
             std::wostringstream text;text<<s.capture<<L"\n"<<s.output<<std::fixed<<std::setprecision(1);
-            if(hasConfig&&activeConfig.protocol==2)text<<L" | plafond USB "<<std::min(double(activeConfig.fps),nl::serialMaxFps(activeConfig.count(),activeConfig.baud)*.8)<<L" trames/s";
-            text<<L"\nImages nouvelles : "<<frames/std::max(.001,dt)<<L"/s | Sortie : "<<sends/std::max(.001,dt)<<L"/s | Capture CPU : "<<s.captureMs<<L" ms | Reconnexions : "<<s.reconnects;
+            if(hasConfig&&activeConfig.protocol==2)text<<L"\nPlafond USB : "<<std::min(double(activeConfig.fps),nl::serialMaxFps(activeConfig.count(),activeConfig.baud)*.8)<<L" trames/s";
+            text<<L"\nImages : "<<frames/std::max(.001,dt)<<L"/s · LED : "<<sends/std::max(.001,dt)<<L"/s\nCapture CPU : "<<s.captureMs<<L" ms\nReconnexions : "<<s.reconnects;
             nl::ui::setText(statusWindow,text.str().c_str());previousFrames=s.frames;previousSends=s.sends;previous=now;
 
             // No live desktop thumbnail: avoid extra readbacks and rendering during games.

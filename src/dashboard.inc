@@ -56,7 +56,7 @@ void applyPreviewShape(){
     // The screen view uses the whole card: row labels and the detail line make room
     // (the clicked LED is written inside the right screen).
     if(page==0)for(auto h:{previewBeforeLabel,previewAfterLabel,previewDetail})ShowWindow(h,screen?SW_HIDE:SW_SHOW);
-    RECT r=contentRect({252,292,812,520});InvalidateRect(mainWindow,&r,FALSE);
+    RECT r=contentRect({252,292,812,612});InvalidateRect(mainWindow,&r,FALSE);
 }
 void showPage(int next){
     page=next;
@@ -109,14 +109,17 @@ void createInterface(){
     previewAfterLabel=ledLabel;
     nl::ui::tooltip(ledLabel,L"Comparaison sur la même image après calibration. Coche Voir le lissage pour inclure les transitions, qui peuvent garder brièvement une ancienne couleur. Il s'agit d'une estimation, pas d'une mesure des LED ni du mur.");
     previewDetail=control(L"STATIC",L"Même image sur les deux lignes · clique une case pour voir sa LED.",0,252,482,560,27);
-    label(L"Mode",252,535,105);
-    modeControl=control(WC_COMBOBOXW,L"",CBS_DROPDOWNLIST|WS_TABSTOP,365,530,447,270);
+    label(L"Mode",252,627,105);
+    modeControl=control(WC_COMBOBOXW,L"",CBS_DROPDOWNLIST|WS_TABSTOP,365,622,447,270);
     for(const auto* s:{L"Capture écran",L"Mire rouge",L"Mire verte",L"Mire bleue",L"Mire blanche",L"Mire LED mobile / sens du ruban",L"Repérer LED 1 (blanche)",L"Sens : LED 1 rouge, LED 2 verte"})SendMessageW(modeControl,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(s));
     SendMessageW(modeControl,CB_SETCURSEL,0,0);nl::ui::helpForLabel(modeControl,L"Mode");
-    label(L"TON PROFIL",880,263,248);setupSummary=control(L"STATIC",L"",0,880,304,248,196);
-    label(L"SUIVI DE LA CAPTURE",252,604,190);
-    statusWindow=control(L"STATIC",L"Prêt. Vérifie le port et le débit, puis applique tes réglages pour démarrer.",0,452,600,678,62);
-    {static HFONT statusFont=CreateFontW(-14,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");SendMessageW(statusWindow,WM_SETFONT,reinterpret_cast<WPARAM>(statusFont),TRUE);}
+    label(L"TON PROFIL",880,256,248);setupSummary=control(L"STATIC",L"",0,880,284,248,158);
+    label(L"SUIVI DE LA CAPTURE",880,476,248);
+    statusWindow=control(L"STATIC",L"Prêt. Vérifie le port et le débit, puis applique tes réglages pour démarrer.",0,880,504,248,158);
+    nl::ui::tooltip(statusWindow,L"État en direct de la capture et de l'envoi. « Envoyées » signifie que Windows a accepté les données : la réception par le contrôleur n'est pas confirmée.");
+    // Both side cards use a 14 px font so their lines stay short.
+    {static HFONT sideFont=CreateFontW(-14,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+     for(auto h:{statusWindow,setupSummary})SendMessageW(h,WM_SETFONT,reinterpret_cast<WPARAM>(sideFont),TRUE);}
     buildingPage=1;
     label(L"CONNEXION ET CONTRÔLEUR",256,143,370);
     button(L"Actualiser",682,134,128,104);
@@ -194,7 +197,7 @@ void createInterface(){
 }
 void paintDashboard(HDC dc,int width,int height){
     nl::ui::backgroundPaint(dc,width,height);nl::ui::sidebar(dc,{0,0,sidebarOpen?208:72,height});
-    if(page==0){for(auto r:{RECT{232,120,520,224},RECT{548,120,836,224},RECT{864,120,1152,224},RECT{232,242,836,572},RECT{860,242,1152,572},RECT{232,594,1152,666}})nl::ui::card(dc,contentRect(r));}
+    if(page==0){for(auto r:{RECT{232,120,520,224},RECT{548,120,836,224},RECT{864,120,1152,224},RECT{232,242,836,666},RECT{860,242,1152,446},RECT{860,462,1152,666}})nl::ui::card(dc,contentRect(r));}
     else if(page<=4){nl::ui::card(dc,contentRect({232,120,836,642}));nl::ui::card(dc,contentRect({860,120,1152,642}));}
     else nl::ui::card(dc,contentRect({232,120,1152,642}));
     nl::ui::card(dc,contentRect({232,684,1152,765}));
