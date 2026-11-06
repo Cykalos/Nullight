@@ -199,7 +199,7 @@ std::vector<HWND> pageControls[6];
 HWND navigation[6]{},pageTitle=nullptr,pageSubtitle=nullptr,helpText=nullptr,helpTitle=nullptr;
 HWND statLeds=nullptr,statCapture=nullptr,statState=nullptr,setupSummary=nullptr;
 HWND previewDetail=nullptr;
-HWND previewTransitions=nullptr,previewAfterLabel=nullptr;
+HWND previewTransitions=nullptr,previewAfterLabel=nullptr,previewBeforeLabel=nullptr,previewShape=nullptr;
 HDC backdropDC=nullptr;
 HBITMAP backdrop=nullptr;int backdropPage=-1,backdropWidth=0,backdropHeight=0;
 HWND mainWindow=nullptr,statusWindow=nullptr,monitorControl=nullptr,protocolControl=nullptr,orderControl=nullptr,modeControl=nullptr;
@@ -318,9 +318,86 @@ void showPattern() {
     if(!patternWindow)throw std::runtime_error("Impossible d'ouvrir la mire ecran.");
     SetForegroundWindow(patternWindow);SetFocus(patternWindow);
 }
+RECT capturedMonitor();
+// "Forme d'écran" preview: two small screens with the captured monitor's aspect ratio.
+// Left: every zone at its place, filled with the captured color. Right: the LEDs at
+// their physical positions around the screen, in the color estimated on the wall.
+bool screenShapedPreview(){return previewShape&&selection(previewShape)==1;}
+struct ScreenPreview{RECT before,after;int ring,gap;};
+ScreenPreview screenPreviewLayout(){
+    const int left=contentX(405),right=contentX(812),half=(right-left)/2,ring=7,gap=3;
+    const RECT monitor=capturedMonitor();const double aspect=double(std::max<LONG>(1,monitor.right-monitor.left))/double(std::max<LONG>(1,monitor.bottom-monitor.top));
+    const int boxWidth=half-14-2*(ring+gap),boxHeight=398-313-2*(ring+gap);
+    int w=boxWidth,h=int(w/aspect);if(h>boxHeight){h=boxHeight;w=int(h*aspect);}
+    auto place=[&](int x){const int cx=x+half/2,top=313+ring+gap+(boxHeight-h)/2;return RECT{cx-w/2,top,cx-w/2+w,top+h};};
+    return {place(left),place(left+half),ring,gap};
+}
+// Centre of the dot of physical LED `i` around the "after" screen.
+POINT previewDot(const ScreenPreview& layout,nl::LedPoint p){
+    const RECT& r=layout.after;const int w=r.right-r.left,h=r.bottom-r.top,out=layout.gap+layout.ring/2;
+    const float distances[]{p.y,1-p.x,1-p.y,p.x};const int edge=int(std::min_element(distances,distances+4)-distances);
+    const int x=r.left+int(std::lround(std::clamp(p.x,0.f,1.f)*w)),y=r.top+int(std::lround(std::clamp(p.y,0.f,1.f)*h));
+    return edge==0?POINT{x,r.top-out}:edge==1?POINT{r.right+out-1,y}:edge==2?POINT{x,r.bottom+out-1}:POINT{r.left-out,y};
+}
+// Physical LED under a click in the screen-shaped preview, or -1.
+int screenPreviewHit(int x,int y){
+    if(!hasConfig)return -1;const auto layout=screenPreviewLayout();
+    const RECT& b=layout.before;
+    if(x>=b.left&&x<b.right&&y>=b.top&&y<b.bottom){
+        const float u=float(x-b.left)/float(b.right-b.left),v=float(y-b.top)/float(b.bottom-b.top);
+        const auto zones=nl::mapToContent(nl::makeZones(activeConfig),engine.snapshot().content);
+        for(size_t z=0;z<zones.size();++z)if(u>=zones[z].left&&u<=zones[z].right&&v>=zones[z].top&&v<=zones[z].bottom)return int(nl::physicalIndex(z,activeConfig));
+        return -1;
+    }
+    const auto points=nl::physicalPositions(activeConfig);int best=-1;long bestDistance=12*12;
+    for(size_t i=0;i<points.size();++i){const auto d=previewDot(layout,points[i]);const long dx=d.x-x,dy=d.y-y;if(dx*dx+dy*dy<bestDistance){bestDistance=dx*dx+dy*dy;best=int(i);}}
+    return best;
+}
+void paintScreenPreview(HDC dc,const nl::ColorComparison* comparison,const nl::Config& previewConfig){
+    const auto layout=screenPreviewLayout();const int left=contentX(405),right=contentX(812),half=(right-left)/2;
+    auto captionFont=CreateFontW(-12,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+    auto oldFont=SelectObject(dc,captionFont);SetTextColor(dc,nl::ui::muted);SetBkMode(dc,TRANSPARENT);
+    RECT beforeCaption{left,295,left+half,311},afterCaption{left+half,295,right,311};
+    DrawTextW(dc,L"Sur ton écran",-1,&beforeCaption,DT_CENTER|DT_SINGLELINE);DrawTextW(dc,L"Après réglages (LED)",-1,&afterCaption,DT_CENTER|DT_SINGLELINE);
+    auto screenBrush=CreateSolidBrush(RGB(6,8,14));FillRect(dc,&layout.before,screenBrush);FillRect(dc,&layout.after,screenBrush);DeleteObject(screenBrush);
+    auto frame=[&](const RECT& r){auto pen=CreatePen(PS_SOLID,1,RGB(70,80,110));auto oldPen=SelectObject(dc,pen);auto oldBrush=SelectObject(dc,GetStockObject(NULL_BRUSH));Rectangle(dc,r.left-1,r.top-1,r.right+1,r.bottom+1);SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(pen);};
+    if(!comparison){
+        RECT message{layout.after.left,layout.after.top,layout.after.right,layout.after.bottom};DrawTextW(dc,L"Capture à l'arrêt",-1,&message,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+        frame(layout.before);frame(layout.after);SelectObject(dc,oldFont);DeleteObject(captionFont);return;
+    }
+    // Left: zones at their place (inside black bars when detected), captured colors.
+    const auto zones=nl::mapToContent(nl::makeZones(activeConfig),engine.snapshot().content);
+    const RECT& b=layout.before;const int bw=b.right-b.left,bh=b.bottom-b.top;
+    for(size_t z=0;z<zones.size();++z){
+        RECT r{b.left+int(zones[z].left*bw),b.top+int(zones[z].top*bh),b.left+std::max(int(zones[z].left*bw)+1,int(std::ceil(zones[z].right*bw))),b.top+std::max(int(zones[z].top*bh)+1,int(std::ceil(zones[z].bottom*bh)))};
+        auto brush=CreateSolidBrush(RGB(comparison->source[z*3],comparison->source[z*3+1],comparison->source[z*3+2]));FillRect(dc,&r,brush);DeleteObject(brush);
+    }
+    // Right: one dot per physical LED, sized to the densest edge.
+    const auto points=nl::physicalPositions(activeConfig);int perEdge[4]{};
+    for(const auto& p:points){const float d[]{p.y,1-p.x,1-p.y,p.x};++perEdge[std::min_element(d,d+4)-d];}
+    const RECT& a=layout.after;float spacing=float(layout.ring);
+    for(int e=0;e<4;++e)if(perEdge[e])spacing=std::min(spacing,float(e%2==0?a.right-a.left:a.bottom-a.top)/float(perEdge[e]));
+    const int size=std::clamp(int(spacing),2,layout.ring);
+    for(size_t i=0;i<points.size();++i){
+        const size_t zone=nl::zoneIndex(i,activeConfig);
+        const auto c=nl::estimateLedSrgb({comparison->corrected[zone*3]/255.f,comparison->corrected[zone*3+1]/255.f,comparison->corrected[zone*3+2]/255.f},previewConfig);
+        const auto d=previewDot(layout,points[i]);RECT r{d.x-size/2,d.y-size/2,d.x-size/2+size,d.y-size/2+size};
+        auto brush=CreateSolidBrush(RGB(int(c.r*255+.5f),int(c.g*255+.5f),int(c.b*255+.5f)));FillRect(dc,&r,brush);DeleteObject(brush);
+    }
+    frame(layout.before);frame(layout.after);
+    SelectObject(dc,oldFont);DeleteObject(captionFont);
+}
 void paintColorStrip(HDC dc) {
-    
     if(!hasConfig)return;
+    if(screenShapedPreview()){
+        if(!engine.running()){paintScreenPreview(dc,nullptr,activeConfig);return;}
+        const auto state=engine.snapshot();
+        if(state.colors.size()!=size_t(activeConfig.count())||state.capturedTarget.size()!=state.capturedColors.size()||state.capturedColors.empty())return;
+        const bool transitions=SendMessageW(previewTransitions,BM_GETCHECK,0,0)==BST_CHECKED;
+        auto previewConfig=activeConfig;if(activeMode!=0){previewConfig.contrastStrength=0;previewConfig.whiteCompensation=0;previewConfig.ledProfile=0;previewConfig.vibrance=0;}
+        const auto comparison=nl::compareColors(state.capturedColors,transitions?state.colors:state.capturedTarget,previewConfig);
+        paintScreenPreview(dc,&comparison,previewConfig);return;
+    }
     const int left=contentX(405),right=contentX(812),width=right-left;
     const auto walk=nl::screenWalk(activeConfig);const int counts[]{int(walk[0].size()),int(walk[1].size()),int(walk[2].size()),int(walk[3].size())};std::vector<size_t> ordered;for(const auto& group:walk)ordered.insert(ordered.end(),group.begin(),group.end());
     const wchar_t* names[]{L"Haut →",L"Droite ↓",L"Bas ←",L"Gauche ↑"};
@@ -648,7 +725,11 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         case WM_DISPLAYCHANGE:if(interfaceReady){refreshScreens();applyOverlay();screenMarkers.hideZone();if(screenMarkers.ringVisible()){screenMarkers.hideRing();applyRing();}}break;
         case WM_COMMAND:
             if(LOWORD(wp)==112&&HIWORD(wp)==BN_CLICKED){nl::ui::setMotionEnabled(SendMessageW(reinterpret_cast<HWND>(lp),BM_GETCHECK,0,0)==BST_CHECKED);WritePrivateProfileStringW(L"Nullight",L"animatedTheme",nl::ui::motionEnabled()?L"1":L"0",iniPath().c_str());return 0;}
-            if(LOWORD(wp)==111&&HIWORD(wp)==BN_CLICKED){bool on=SendMessageW(previewTransitions,BM_GETCHECK,0,0)==BST_CHECKED;nl::ui::setText(previewAfterLabel,on?L"En transition":L"Après réglages");nl::ui::setText(previewDetail,on?L"Transitions visibles : les deux lignes peuvent différer dans le temps.":L"Même image sur les deux lignes · clique une case pour voir sa LED.");RECT r=contentRect({405,295,812,398});InvalidateRect(hwnd,&r,FALSE);return 0;}
+            if(LOWORD(wp)==111&&HIWORD(wp)==BN_CLICKED){bool on=SendMessageW(previewTransitions,BM_GETCHECK,0,0)==BST_CHECKED;nl::ui::setText(previewAfterLabel,on?L"En transition":L"Après réglages");nl::ui::setText(previewDetail,on?L"Transitions visibles : les deux aperçus peuvent différer dans le temps.":screenShapedPreview()?L"Même image sur les deux écrans · clique une zone ou une LED.":L"Même image sur les deux lignes · clique une case pour voir sa LED.");RECT r=contentRect({405,295,812,398});InvalidateRect(hwnd,&r,FALSE);return 0;}
+            if(LOWORD(wp)==113&&HIWORD(wp)==CBN_SELCHANGE){
+                WritePrivateProfileStringW(L"Nullight",L"previewShape",std::to_wstring(selection(previewShape)).c_str(),iniPath().c_str());
+                applyPreviewShape();return 0;
+            }
             if(HIWORD(wp)==BN_CLICKED&&LOWORD(wp)>=200&&LOWORD(wp)<=205){showPage(LOWORD(wp)-200);return 0;}
             if((LOWORD(wp)==120&&HIWORD(wp)==BN_CLICKED)||((LOWORD(wp)==121||LOWORD(wp)==122)&&HIWORD(wp)==CBN_SELCHANGE)){if(interfaceReady){saveOverlaySettings();applyOverlay();}return 0;}
             if(LOWORD(wp)==123&&HIWORD(wp)==BN_CLICKED){relaunchElevated(hwnd);return 0;}
@@ -677,16 +758,23 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             }break;
         case WM_LBUTTONDOWN: {
             int x=int(short(LOWORD(lp))),y=int(short(HIWORD(lp)));if(!sidebarOpen)x=232+MulDiv(x-96,920,1056);
-            if(page==0&&hasConfig&&x>=405&&x<812&&y>=318&&y<398){
-                size_t zone=size_t((x-405)*activeConfig.count()/407);int edge=0;size_t local=zone;auto walk=nl::screenWalk(activeConfig);int counts[]{int(walk[0].size()),int(walk[1].size()),int(walk[2].size()),int(walk[3].size())};
-                while(edge<3&&local>=size_t(counts[edge])){local-=size_t(counts[edge]);++edge;}
+            const int rawX=int(short(LOWORD(lp)));
+            if(page==0&&hasConfig&&x>=405&&x<812&&y>=(screenShapedPreview()?295:318)&&y<398){
+                auto walk=nl::screenWalk(activeConfig);int edge=0;size_t led=0;
+                if(screenShapedPreview()){
+                    const int hit=screenPreviewHit(rawX,y);if(hit<0)return 0;led=size_t(hit);
+                    for(int e=0;e<4;++e)if(std::find(walk[e].begin(),walk[e].end(),led)!=walk[e].end())edge=e;
+                }else{
+                    size_t zone=size_t((x-405)*activeConfig.count()/407);size_t local=zone;int counts[]{int(walk[0].size()),int(walk[1].size()),int(walk[2].size()),int(walk[3].size())};
+                    while(edge<3&&local>=size_t(counts[edge])){local-=size_t(counts[edge]);++edge;}
+                    led=walk[edge][local];
+                }
                 const wchar_t* sides[]{L"Haut",L"Droite",L"Bas",L"Gauche"};
-                const size_t led=walk[edge][local];
                 // Outline on the real screen the part of the image this LED reads, for 4 s.
                 // With black bars, the LED reads its zone mapped inside the picture.
                 const auto ledZone=nl::mapToContent(std::vector<nl::Zone>{nl::physicalZones(activeConfig)[led]},engine.snapshot().content)[0];
                 const bool shown=screenMarkers.showZone(capturedMonitor(),ledZone,int(led)+1,4);
-                auto detail=std::wstring(sides[edge])+L" • LED physique "+std::to_wstring(led+1)+(shown?L" • sa zone est encadrée sur l'écran":L" • même zone sur les deux lignes");
+                auto detail=std::wstring(sides[edge])+L" • LED physique "+std::to_wstring(led+1)+(shown?L" • sa zone est encadrée sur l'écran":screenShapedPreview()?L" • zone à gauche, LED à droite":L" • même zone sur les deux lignes");
                 nl::ui::setText(previewDetail,detail.c_str());return 0;
             }break;
         }
