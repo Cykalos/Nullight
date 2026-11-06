@@ -53,9 +53,10 @@ void refreshSummary(){
 // Row labels belong to the strip view; the screen view draws its own captions.
 void applyPreviewShape(){
     const bool screen=screenShapedPreview();
-    if(page==0)for(auto h:{previewBeforeLabel,previewAfterLabel})ShowWindow(h,screen?SW_HIDE:SW_SHOW);
-    if(SendMessageW(previewTransitions,BM_GETCHECK,0,0)!=BST_CHECKED)nl::ui::setText(previewDetail,screen?L"Même image sur les deux écrans · clique une zone ou une LED.":L"Même image sur les deux lignes · clique une case pour voir sa LED.");
-    RECT r=contentRect({405,295,812,398});InvalidateRect(mainWindow,&r,FALSE);
+    // The screen view uses the whole card: row labels and the detail line make room
+    // (the clicked LED is written inside the right screen).
+    if(page==0)for(auto h:{previewBeforeLabel,previewAfterLabel,previewDetail})ShowWindow(h,screen?SW_HIDE:SW_SHOW);
+    RECT r=contentRect({252,292,812,430});InvalidateRect(mainWindow,&r,FALSE);
 }
 void showPage(int next){
     page=next;
@@ -95,12 +96,12 @@ void createInterface(){
     statLeds=control(L"STATIC",L"",0,252,166,250,46);statCapture=control(L"STATIC",L"",0,568,166,250,46);statState=control(L"STATIC",L"",0,884,166,244,46);
     for(auto h:{statLeds,statCapture,statState})SendMessageW(h,WM_SETFONT,reinterpret_cast<WPARAM>(titleFont),TRUE);
     label(L"APERÇU DES COULEURS",252,263,190);
-    previewShape=control(WC_COMBOBOXW,L"",CBS_DROPDOWNLIST|WS_TABSTOP,452,255,180,160,113);
+    previewShape=control(WC_COMBOBOXW,L"",CBS_DROPDOWNLIST|WS_TABSTOP,452,255,160,160,113);
     for(const auto* s:{L"En bande",L"Forme d'écran"})SendMessageW(previewShape,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(s));
     SendMessageW(previewShape,CB_SETCURSEL,setting(L"previewShape",L"0")==L"1"?1:0,0);
     nl::ui::tooltip(previewShape,L"En bande : toutes les LED à la suite, haut → droite → bas → gauche. Forme d'écran : deux écrans au format de ton moniteur ; à gauche chaque zone à sa place avec la couleur capturée, à droite les LED autour de l'écran avec leur couleur estimée sur le mur.");
-    button(L"À quoi ça sert ?",643,255,169,110);
-    previewTransitions=control(L"BUTTON",L"Voir le lissage",BS_AUTOCHECKBOX|WS_TABSTOP,252,292,145,23,111);
+    {auto help=button(L"?",776,255,36,110);nl::ui::tooltip(help,L"À quoi sert l'aperçu des couleurs : clique pour l'explication.");}
+    previewTransitions=control(L"BUTTON",L"Voir le lissage",BS_AUTOCHECKBOX|WS_TABSTOP,622,259,145,23,111);
     nl::ui::tooltip(previewTransitions,L"Décoché : avant/après sur la même image, pour comparer seulement les réglages de couleur. Coché : montre aussi les transitions réelles ; des teintes de l'image précédente peuvent alors rester brièvement en bas. Cela ne change pas l'éclairage.");
     auto imageLabel=control(L"STATIC",L"Sur ton écran",0,252,322,145,26);previewBeforeLabel=imageLabel;
     nl::ui::tooltip(imageLabel,L"Couleurs moyennes des zones capturées, avant calibration. Parcours : haut → droite → bas → gauche. Les fenêtres visibles font partie de la capture.");
