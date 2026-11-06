@@ -103,6 +103,10 @@ Le menu de gauche est replié en icônes au démarrage. Survole la colonne pour 
 
 Clique une liste pour afficher ses choix. Les flèches du clavier changent la sélection ; F4 ouvre ou ferme la liste, Entrée valide et Échap ferme. Pour le port USB, tu peux également saisir directement COM4 ou un autre port.
 
+## Aperçu en forme d'écran (0.12.0)
+
+Sur le tableau de bord, la liste à côté de « Aperçu des couleurs » propose **En bande** ou **Forme d'écran**. En forme d'écran, l'écran de gauche montre chaque zone à sa place avec la couleur capturée, celui de droite les LED autour de l'écran avec la couleur estimée sur le mur, au format réel de ton moniteur. Clique une zone ou une LED pour l'identifier et voir sa zone sur ton vrai écran.
+
 ## Bandes noires (0.11.0)
 
 Dans Capture, coche **Détecter les bandes noires (4 côtés)**. Les bandes d'un film 21:9, d'une vidéo 4:3 ou d'un jeu sont repérées en continu sur les quatre côtés, et les LED lisent seulement l'image. Le changement s'applique tout de suite si l'Ambilight tourne.

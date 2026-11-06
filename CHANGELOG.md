@@ -3,6 +3,28 @@
 Chaque version est décrite en français puis en anglais.
 Each version is described in French, then in English.
 
+## 0.12.0 — 2026-11-06
+
+### Français
+
+**Aperçu des couleurs en forme d'écran**
+- Nouveau choix dans « Aperçu des couleurs » : **En bande** (toutes les LED à la suite, comme avant) ou **Forme d'écran**.
+- En forme d'écran, deux petits écrans au format réel du moniteur capturé (16:9, 21:9, 4:3, portrait…) :
+  - **Sur ton écran** : chaque zone dessinée à sa place, dans la couleur capturée, bandes noires déduites ;
+  - **Après réglages (LED)** : une pastille par LED, à sa position physique autour de l'écran, dans la couleur estimée sur le mur.
+- Un clic sur une zone ou une pastille désigne la LED et encadre sa zone sur le vrai écran pendant 4 secondes, comme en mode bande.
+- Le choix est enregistré. « Voir le lissage » fonctionne dans les deux vues.
+
+### English
+
+**Screen-shaped color preview**
+- New choice in "Aperçu des couleurs" (color preview): **En bande** (strip: all LEDs in a row, as before) or **Forme d'écran** (screen shape).
+- In screen shape, two small screens with the captured monitor's real aspect ratio (16:9, 21:9, 4:3, portrait…):
+  - **Sur ton écran** (on your screen): every zone drawn at its place in the captured color, black bars removed;
+  - **Après réglages (LED)** (after settings): one dot per LED at its physical position around the screen, in the color estimated on the wall.
+- Clicking a zone or a dot selects the LED and outlines its zone on the real screen for 4 seconds, as in strip view.
+- The choice is saved. "Voir le lissage" (show smoothing) works in both views.
+
 ## 0.11.0 — 2026-11-05
 
 ### Français
