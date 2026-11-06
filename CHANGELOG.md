@@ -3,6 +3,36 @@
 Chaque version est décrite en français puis en anglais.
 Each version is described in French, then in English.
 
+## 0.12.2 — 2026-11-06
+
+### Français
+
+**Aperçu des couleurs plus grand**
+- La vue « Forme d'écran » devient un seul grand écran, environ 1,7 fois plus large qu'en 0.12.1 : dedans, chaque zone à sa place avec la couleur capturée ; autour, les LED à leur position réelle avec la couleur estimée sur le mur, comme sur le vrai montage. Les pastilles des LED sont plus grosses et plus faciles à cliquer.
+- La vue « En bande » a des bandes deux fois plus hautes.
+- La carte « Suivi de la capture » est plus compacte : 3 lignes en petits caractères, à côté de son titre. La carte de l'aperçu gagne la place libérée.
+
+**Cadre de zone sur l'écran**
+- Le cadre affiché après un clic sur une LED s'enlève maintenant de plusieurs façons : nouveau clic sur la même LED, clic à côté des LED dans l'aperçu, touche Échap, « Arrêter et éteindre » ou fermeture de la fenêtre.
+- La disparition automatique après 4 secondes est assurée par deux mécanismes indépendants (minuterie du cadre et fenêtre principale).
+
+**Tests**
+- Un cadre temporaire disparaît bien de lui-même, par chacun des deux mécanismes.
+
+### English
+
+**Larger color preview**
+- The "Forme d'écran" (screen shape) view becomes a single large screen, about 1.7 times wider than in 0.12.1: inside, every zone at its place in the captured color; around it, the LEDs at their real position in the color estimated on the wall, like the real setup. LED dots are bigger and easier to click.
+- The "En bande" (strip) view has bars twice as tall.
+- The "Suivi de la capture" (capture status) card is more compact: 3 lines in a smaller font next to its title. The preview card takes the freed space.
+
+**On-screen zone outline**
+- The outline shown after clicking an LED can now be removed several ways: clicking the same LED again, clicking beside the LEDs in the preview, the Escape key, "Arrêter et éteindre" (stop and turn off) or closing the window.
+- The automatic removal after 4 seconds is handled by two independent mechanisms (the outline's timer and the main window).
+
+**Tests**
+- A timed outline disappears on its own through each of the two mechanisms.
+
 ## 0.12.1 — 2026-11-06
 
 ### Français
