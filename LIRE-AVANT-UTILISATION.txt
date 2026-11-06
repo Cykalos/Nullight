@@ -1,4 +1,4 @@
-NULLIGHT 0.12.0 — VERSION DE TEST WINDOWS
+NULLIGHT 0.12.1 — VERSION DE TEST WINDOWS
 
 Quitte l'ancienne version et Hyperion pour libérer COM4.
 Lance Nullight.exe en conservant les autres fichiers de ce dossier.

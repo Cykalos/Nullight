@@ -3,6 +3,24 @@
 Chaque version est décrite en français puis en anglais.
 Each version is described in French, then in English.
 
+## 0.12.1 — 2026-11-06
+
+### Français
+
+**Aperçu en forme d'écran agrandi**
+- Les deux écrans sont environ 1,7 fois plus grands : la vue utilise maintenant toute la carte « Aperçu des couleurs ».
+- « Voir le lissage » est remonté à côté du choix de vue, et le bouton d'aide devient « ? ».
+- Le nom de chaque écran est écrit en son centre. La LED cliquée est indiquée dans l'écran de droite (« LED 12 · haut ») et entourée de blanc, avec sa zone dans l'écran de gauche.
+- La vue en bande est inchangée.
+
+### English
+
+**Larger screen-shaped preview**
+- Both screens are about 1.7 times larger: the view now uses the whole "Aperçu des couleurs" card.
+- "Voir le lissage" (show smoothing) moved next to the view choice, and the help button became "?".
+- Each screen's name is written in its centre. The clicked LED is named inside the right screen ("LED 12 · haut") and outlined in white, together with its zone in the left screen.
+- The strip view is unchanged.
+
 ## 0.12.0 — 2026-11-06
 
 ### Français
