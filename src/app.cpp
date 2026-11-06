@@ -930,7 +930,15 @@ int testPreviewTools(HINSTANCE instance){
     RECT zoneRect{};const bool zoneOk=zone&&excluded(guides.zoneWindow())&&GetWindowRect(guides.zoneWindow(),&zoneRect)&&zoneRect.right>zoneRect.left;
     log<<"zone outline "<<(zoneOk?"ok":"missing")<<" ("<<(zoneRect.right-zoneRect.left)<<"x"<<(zoneRect.bottom-zoneRect.top)<<"), LED ring "<<(ringOk?"ok, 4 strips excluded from capture":"missing")<<"\n";
     guides.hideZone();guides.hideRing();
-    return failures==0&&zoneOk&&ringOk?0:1;
+    // A timed outline must disappear on its own (window timer), and expireZone() must
+    // remove it too when called after the delay.
+    guides.showZone(screen,nl::physicalZones(frame)[3],4,1);
+    for(int i=0;i<70&&guides.zoneVisible();++i){MSG msg{};while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))DispatchMessageW(&msg);std::this_thread::sleep_for(milliseconds(20));}
+    const bool timerHides=!guides.zoneVisible();
+    guides.showZone(screen,nl::physicalZones(frame)[3],4,1);std::this_thread::sleep_for(milliseconds(1100));guides.expireZone();
+    const bool expireHides=!guides.zoneVisible();
+    log<<"Timed outline: window timer "<<(timerHides?"hides it":"FAILED")<<", backup expiry "<<(expireHides?"hides it":"FAILED")<<"\n";
+    return failures==0&&zoneOk&&ringOk&&timerHides&&expireHides?0:1;
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int show) {
     nl::disablePowerThrottling();
