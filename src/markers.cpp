@@ -115,14 +115,19 @@ bool ScreenMarkers::showZone(RECT monitor, Zone zone, int ledNumber, int seconds
     ShowWindow(zone_, SW_SHOWNOACTIVATE);
     SetWindowPos(zone_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     KillTimer(zone_, zoneTimer);
+    zoneLed_ = ledNumber;
+    zoneDeadline_ = seconds > 0 ? GetTickCount64() + ULONGLONG(seconds) * 1000 : 0;
     if (seconds > 0) SetTimer(zone_, zoneTimer, UINT(seconds) * 1000, nullptr);
     return true;
 }
 
 void ScreenMarkers::hideZone() {
     if (!zone_) return;
+    KillTimer(zone_, zoneTimer);
     DestroyWindow(zone_);
     zone_ = nullptr;
+    zoneLed_ = 0;
+    zoneDeadline_ = 0;
 }
 
 bool ScreenMarkers::showRing(RECT monitor, RingSource source) {

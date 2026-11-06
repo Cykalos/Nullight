@@ -734,7 +734,7 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         }
         case WM_ACTIVATE:syncVisualTimers(hwnd,LOWORD(wp)!=WA_INACTIVE&&!IsIconic(hwnd));break;
         case WM_SIZE:case WM_SHOWWINDOW:syncVisualTimers(hwnd,nl::ui::foregroundVisible(hwnd));break;
-        case WM_CLOSE:if(checked(trayToggle)){hideToTray(hwnd);return 0;}break;
+        case WM_CLOSE:screenMarkers.hideZone();if(checked(trayToggle)){hideToTray(hwnd);return 0;}break;
         case WM_DISPLAYCHANGE:if(interfaceReady){refreshScreens();applyOverlay();screenMarkers.hideZone();if(screenMarkers.ringVisible()){screenMarkers.hideRing();applyRing();}}break;
         case WM_COMMAND:
             if(LOWORD(wp)==112&&HIWORD(wp)==BN_CLICKED){nl::ui::setMotionEnabled(SendMessageW(reinterpret_cast<HWND>(lp),BM_GETCHECK,0,0)==BST_CHECKED);WritePrivateProfileStringW(L"Nullight",L"animatedTheme",nl::ui::motionEnabled()?L"1":L"0",iniPath().c_str());return 0;}
@@ -743,6 +743,7 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
                 WritePrivateProfileStringW(L"Nullight",L"previewShape",std::to_wstring(selection(previewShape)).c_str(),iniPath().c_str());
                 applyPreviewShape();return 0;
             }
+            if(LOWORD(wp)==IDCANCEL&&lp==0){screenMarkers.hideZone();previewSelected=-1;RECT r=contentRect(previewArea());InvalidateRect(hwnd,&r,FALSE);return 0;} // Escape.
             if(HIWORD(wp)==BN_CLICKED&&LOWORD(wp)>=200&&LOWORD(wp)<=205){showPage(LOWORD(wp)-200);return 0;}
             if((LOWORD(wp)==120&&HIWORD(wp)==BN_CLICKED)||((LOWORD(wp)==121||LOWORD(wp)==122)&&HIWORD(wp)==CBN_SELCHANGE)){if(interfaceReady){saveOverlaySettings();applyOverlay();}return 0;}
             if(LOWORD(wp)==123&&HIWORD(wp)==BN_CLICKED){relaunchElevated(hwnd);return 0;}
@@ -754,7 +755,7 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             }
             if(HIWORD(wp)==BN_CLICKED)switch(LOWORD(wp)) {
                 case 101: {auto c=readConfig();saveSettings();engine.start(c,selection(modeControl));activeMode=selection(modeControl);activeConfig=c;hasConfig=true;refreshSummary();showPage(0);return 0;}
-                case 102: {engine.stop();nl::ui::setText(statusWindow,engine.snapshot().output.c_str());refreshSummary();InvalidateRect(hwnd,nullptr,FALSE);return 0;}
+                case 102: {screenMarkers.hideZone();previewSelected=-1;engine.stop();nl::ui::setText(statusWindow,engine.snapshot().output.c_str());refreshSummary();InvalidateRect(hwnd,nullptr,FALSE);return 0;}
                 case 103: exportReport();return 0;
                 case 105: showPattern();return 0;
                 case 110: MessageBoxW(hwnd,L"Une case correspond à une LED.\n\nSur ton écran : la couleur moyenne de sa zone.\nAprès réglages : la même image avec gamma, luminosité et calibration. Une différence de clarté est normale.\n\nVoir le lissage : ajoute les transitions réelles ; le bas peut alors garder brièvement une ancienne teinte. Laisse cette case décochée pour comparer les réglages.\n\nLes flèches indiquent l'ordre de lecture des cases, pas le sens du câble :\nHaut : gauche vers droite ; Droite : haut vers bas ;\nBas : droite vers gauche ; Gauche : bas vers haut.\n\nAvec des LED déplacées, les cases sont regroupées selon leur côté le plus proche, puis triées dans cet ordre. Clique une case pour voir son numéro physique.",L"Lire les couleurs et les flèches",MB_OK|MB_ICONINFORMATION);return 0;
@@ -776,13 +777,17 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             if(page==0&&hasConfig&&x>=area.left&&x<area.right&&y>=(screenShapedPreview()?area.top:330)&&y<area.bottom){
                 auto walk=nl::screenWalk(activeConfig);int edge=0;size_t led=0;
                 if(screenShapedPreview()){
-                    const int hit=screenPreviewHit(rawX,y);if(hit<0)return 0;led=size_t(hit);previewSelected=hit;
+                    const int hit=screenPreviewHit(rawX,y);
+                    // Click beside the LEDs, or on the LED already shown: remove the outline.
+                    if(hit<0||(screenMarkers.zoneLed()==hit+1&&previewSelected==hit)){screenMarkers.hideZone();previewSelected=-1;RECT r=contentRect(area);InvalidateRect(hwnd,&r,FALSE);return 0;}
+                    led=size_t(hit);previewSelected=hit;
                     RECT r=contentRect(area);InvalidateRect(hwnd,&r,FALSE);
                     for(int e=0;e<4;++e)if(std::find(walk[e].begin(),walk[e].end(),led)!=walk[e].end())edge=e;
                 }else{
                     size_t zone=size_t((x-405)*activeConfig.count()/407);size_t local=zone;int counts[]{int(walk[0].size()),int(walk[1].size()),int(walk[2].size()),int(walk[3].size())};
                     while(edge<3&&local>=size_t(counts[edge])){local-=size_t(counts[edge]);++edge;}
                     led=walk[edge][local];
+                    if(screenMarkers.zoneLed()==int(led)+1){screenMarkers.hideZone();nl::ui::setText(previewDetail,L"Cadre retiré · clique une case pour voir sa LED.");return 0;}
                 }
                 const wchar_t* sides[]{L"Haut",L"Droite",L"Bas",L"Gauche"};
                 // Outline on the real screen the part of the image this LED reads, for 4 s.
@@ -794,6 +799,7 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             }break;
         }
         case WM_TIMER: {
+            screenMarkers.expireZone(); // Second path for the 4 s zone outline.
             if(!nl::ui::foregroundVisible(hwnd))return 0;
             if(wp==3){updateSidebar();if(nl::ui::animate(hwnd)){backdropPage=-1;InvalidateRect(hwnd,nullptr,FALSE);nl::ui::repaintChildren(hwnd);}return 0;}
             if(wp==2){if(page==0&&engine.running()){
