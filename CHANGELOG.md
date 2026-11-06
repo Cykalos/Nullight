@@ -3,6 +3,22 @@
 Chaque version est décrite en français puis en anglais.
 Each version is described in French, then in English.
 
+## 0.12.3 — 2026-11-06
+
+### Français
+
+**Tableau de bord réorganisé**
+- « Suivi de la capture » passe dans une carte sur le côté, sous « Ton profil », avec une information par ligne : capture, bandes noires, sortie, plafond USB, images et LED par seconde, temps de capture, reconnexions.
+- Le contraste et la moyenne, déjà visibles dans « Ton profil », ne sont plus répétés dans le suivi. Les messages de sortie sont raccourcis (« trames USB envoyées ») ; la précision « réception non confirmée » est dans l'info-bulle.
+- « Aperçu des couleurs » occupe maintenant toute la hauteur jusqu'aux boutons : en forme d'écran, l'écran mesure environ 505 × 284 pixels au lieu de 341 × 192.
+
+### English
+
+**Reorganised dashboard**
+- "Suivi de la capture" (capture status) moves to a side card below "Ton profil" (your profile), one fact per line: capture, black bars, output, USB ceiling, frames and LED updates per second, capture time, reconnections.
+- Contrast and averaging, already shown in "Ton profil", are no longer repeated in the status. Output messages are shorter ("trames USB envoyées", USB frames sent); the "not confirmed by the receiver" note moved to the tooltip.
+- "Aperçu des couleurs" (color preview) now uses the full height down to the buttons: in screen shape, the screen is about 505 × 284 pixels instead of 341 × 192.
+
 ## 0.12.2 — 2026-11-06
 
 ### Français
