@@ -324,77 +324,80 @@ RECT capturedMonitor();
 // their physical positions around the screen, in the color estimated on the wall.
 bool screenShapedPreview(){return previewShape&&selection(previewShape)==1;}
 // Logical area repainted for the preview: the strip, or the whole card in screen view.
-RECT previewArea(){return screenShapedPreview()?RECT{252,292,812,430}:RECT{405,295,812,398};}
+RECT previewArea(){return screenShapedPreview()?RECT{252,292,812,520}:RECT{405,295,812,470};}
 int previewSelected=-1; // Physical LED last clicked in the screen view.
-struct ScreenPreview{RECT before,after;int ring,gap;};
+// Screen view: one screen with the captured monitor's aspect ratio. Inside, every
+// zone at its place in the captured color; around it, one dot per LED at its
+// physical position in the color estimated on the wall, like the real setup.
+struct ScreenPreview{RECT screen;int ring,gap;};
 ScreenPreview screenPreviewLayout(){
-    const RECT area=previewArea();const int left=contentX(area.left),right=contentX(area.right),half=(right-left)/2,ring=10,gap=3;
+    const RECT area=previewArea();const int left=contentX(area.left),right=contentX(area.right),ring=14,gap=4;
     const RECT monitor=capturedMonitor();const double aspect=double(std::max<LONG>(1,monitor.right-monitor.left))/double(std::max<LONG>(1,monitor.bottom-monitor.top));
-    const int boxWidth=half-16-2*(ring+gap),boxHeight=area.bottom-area.top-2*(ring+gap);
+    const int boxWidth=right-left-2*(ring+gap),boxHeight=area.bottom-area.top-2*(ring+gap);
     int w=boxWidth,h=int(w/aspect);if(h>boxHeight){h=boxHeight;w=int(h*aspect);}
-    auto place=[&](int x){const int cx=x+half/2,top=int(area.top)+ring+gap+(boxHeight-h)/2;return RECT{cx-w/2,top,cx-w/2+w,top+h};};
-    return {place(left),place(left+half),ring,gap};
+    const int cx=(left+right)/2,top=int(area.top)+ring+gap+(boxHeight-h)/2;
+    return {RECT{cx-w/2,top,cx-w/2+w,top+h},ring,gap};
 }
-// Centre of the dot of physical LED `i` around the "after" screen.
+// Centre of the dot of physical LED `i` around the screen.
 POINT previewDot(const ScreenPreview& layout,nl::LedPoint p){
-    const RECT& r=layout.after;const int w=r.right-r.left,h=r.bottom-r.top,out=layout.gap+layout.ring/2;
+    const RECT& r=layout.screen;const int w=r.right-r.left,h=r.bottom-r.top,out=layout.gap+layout.ring/2;
     const float distances[]{p.y,1-p.x,1-p.y,p.x};const int edge=int(std::min_element(distances,distances+4)-distances);
     const int x=r.left+int(std::lround(std::clamp(p.x,0.f,1.f)*w)),y=r.top+int(std::lround(std::clamp(p.y,0.f,1.f)*h));
     return edge==0?POINT{x,r.top-out}:edge==1?POINT{r.right+out-1,y}:edge==2?POINT{x,r.bottom+out-1}:POINT{r.left-out,y};
 }
-// Physical LED under a click in the screen-shaped preview, or -1.
+// Physical LED under a click: the nearest dot, else the zone under the pointer, or -1.
 int screenPreviewHit(int x,int y){
     if(!hasConfig)return -1;const auto layout=screenPreviewLayout();
-    const RECT& b=layout.before;
+    const auto points=nl::physicalPositions(activeConfig);int best=-1;long bestDistance=16*16;
+    for(size_t i=0;i<points.size();++i){const auto d=previewDot(layout,points[i]);const long dx=d.x-x,dy=d.y-y;if(dx*dx+dy*dy<bestDistance){bestDistance=dx*dx+dy*dy;best=int(i);}}
+    if(best>=0)return best;
+    const RECT& b=layout.screen;
     if(x>=b.left&&x<b.right&&y>=b.top&&y<b.bottom){
         const float u=float(x-b.left)/float(b.right-b.left),v=float(y-b.top)/float(b.bottom-b.top);
         const auto zones=nl::mapToContent(nl::makeZones(activeConfig),engine.snapshot().content);
         for(size_t z=0;z<zones.size();++z)if(u>=zones[z].left&&u<=zones[z].right&&v>=zones[z].top&&v<=zones[z].bottom)return int(nl::physicalIndex(z,activeConfig));
-        return -1;
     }
-    const auto points=nl::physicalPositions(activeConfig);int best=-1;long bestDistance=12*12;
-    for(size_t i=0;i<points.size();++i){const auto d=previewDot(layout,points[i]);const long dx=d.x-x,dy=d.y-y;if(dx*dx+dy*dy<bestDistance){bestDistance=dx*dx+dy*dy;best=int(i);}}
-    return best;
+    return -1;
 }
 void paintScreenPreview(HDC dc,const nl::ColorComparison* comparison,const nl::Config& previewConfig){
-    const auto layout=screenPreviewLayout();
-    auto captionFont=CreateFontW(-13,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+    const auto layout=screenPreviewLayout();const RECT& b=layout.screen;
+    auto captionFont=CreateFontW(-14,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
     auto oldFont=SelectObject(dc,captionFont);SetTextColor(dc,nl::ui::muted);SetBkMode(dc,TRANSPARENT);
-    auto screenBrush=CreateSolidBrush(RGB(6,8,14));FillRect(dc,&layout.before,screenBrush);FillRect(dc,&layout.after,screenBrush);DeleteObject(screenBrush);
-    auto frame=[&](const RECT& r,COLORREF color,int inset){auto pen=CreatePen(PS_SOLID,1,color);auto oldPen=SelectObject(dc,pen);auto oldBrush=SelectObject(dc,GetStockObject(NULL_BRUSH));Rectangle(dc,r.left-inset,r.top-inset,r.right+inset,r.bottom+inset);SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(pen);};
-    // Captions sit in the dark middle of each screen; the zones and LEDs use the edges.
-    auto caption=[&](const RECT& screen,const std::wstring& text){RECT r{screen.left+layout.ring+4,screen.top+layout.ring+4,screen.right-layout.ring-4,screen.bottom-layout.ring-4};DrawTextW(dc,text.c_str(),-1,&r,DT_CENTER|DT_VCENTER|DT_WORDBREAK|DT_NOPREFIX);};
+    auto screenBrush=CreateSolidBrush(RGB(6,8,14));FillRect(dc,&b,screenBrush);DeleteObject(screenBrush);
+    auto frame=[&](const RECT& r,COLORREF color,int inset,int width){auto pen=CreatePen(PS_SOLID,width,color);auto oldPen=SelectObject(dc,pen);auto oldBrush=SelectObject(dc,GetStockObject(NULL_BRUSH));Rectangle(dc,r.left-inset,r.top-inset,r.right+inset,r.bottom+inset);SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(pen);};
+    auto caption=[&](const std::wstring& text){RECT r{b.left+30,b.top+30,b.right-30,b.bottom-30};DrawTextW(dc,text.c_str(),-1,&r,DT_CENTER|DT_VCENTER|DT_WORDBREAK|DT_NOPREFIX);};
     const int count=activeConfig.count();if(previewSelected>=count)previewSelected=-1;
-    std::wstring selectedText=L"Après réglages\nClique une zone ou une LED";
-    if(previewSelected>=0){const auto walk=nl::screenWalk(activeConfig);const wchar_t* sides[]{L"haut",L"droite",L"bas",L"gauche"};int edge=0;for(int e=0;e<4;++e)if(std::find(walk[e].begin(),walk[e].end(),size_t(previewSelected))!=walk[e].end())edge=e;selectedText=L"Après réglages\nLED "+std::to_wstring(previewSelected+1)+L" · "+sides[edge];}
-    if(!comparison){
-        caption(layout.before,L"Sur ton écran");caption(layout.after,L"Capture à l'arrêt");
-        frame(layout.before,RGB(70,80,110),1);frame(layout.after,RGB(70,80,110),1);SelectObject(dc,oldFont);DeleteObject(captionFont);return;
-    }
-    // Left: zones at their place (inside black bars when detected), captured colors.
+    if(!comparison){caption(L"Capture à l'arrêt");frame(b,RGB(70,80,110),1,1);SelectObject(dc,oldFont);DeleteObject(captionFont);return;}
+    // Inside: zones at their place (mapped inside black bars), captured colors.
     const auto zones=nl::mapToContent(nl::makeZones(activeConfig),engine.snapshot().content);
-    const RECT& b=layout.before;const int bw=b.right-b.left,bh=b.bottom-b.top;
+    const int bw=b.right-b.left,bh=b.bottom-b.top;
     auto zoneRect=[&](size_t z){return RECT{b.left+int(zones[z].left*bw),b.top+int(zones[z].top*bh),b.left+std::max(int(zones[z].left*bw)+1,int(std::ceil(zones[z].right*bw))),b.top+std::max(int(zones[z].top*bh)+1,int(std::ceil(zones[z].bottom*bh)))};};
     for(size_t z=0;z<zones.size();++z){
         const RECT r=zoneRect(z);
         auto brush=CreateSolidBrush(RGB(comparison->source[z*3],comparison->source[z*3+1],comparison->source[z*3+2]));FillRect(dc,&r,brush);DeleteObject(brush);
     }
-    caption(layout.before,L"Sur ton écran");caption(layout.after,selectedText);
-    if(previewSelected>=0){const RECT r=zoneRect(nl::zoneIndex(size_t(previewSelected),activeConfig));frame(r,RGB(255,255,255),0);}
-    // Right: one dot per physical LED, sized to the densest edge.
+    std::wstring text=L"Dedans : couleurs de ton écran\nAutour : LED après réglages\nClique une LED ou une zone";
+    if(previewSelected>=0){
+        const auto walk=nl::screenWalk(activeConfig);const wchar_t* sides[]{L"haut",L"droite",L"bas",L"gauche"};int edge=0;
+        for(int e=0;e<4;++e)if(std::find(walk[e].begin(),walk[e].end(),size_t(previewSelected))!=walk[e].end())edge=e;
+        text=L"LED "+std::to_wstring(previewSelected+1)+L" · "+sides[edge]+L"\nsa zone est encadrée en blanc";
+    }
+    caption(text);
+    if(previewSelected>=0)frame(zoneRect(nl::zoneIndex(size_t(previewSelected),activeConfig)),RGB(255,255,255),0,2);
+    // Around: one dot per physical LED, sized to the densest edge.
     const auto points=nl::physicalPositions(activeConfig);int perEdge[4]{};
     for(const auto& p:points){const float d[]{p.y,1-p.x,1-p.y,p.x};++perEdge[std::min_element(d,d+4)-d];}
-    const RECT& a=layout.after;float spacing=float(layout.ring);
-    for(int e=0;e<4;++e)if(perEdge[e])spacing=std::min(spacing,float(e%2==0?a.right-a.left:a.bottom-a.top)/float(perEdge[e]));
-    const int size=std::clamp(int(spacing),2,layout.ring);
+    float spacing=float(layout.ring);
+    for(int e=0;e<4;++e)if(perEdge[e])spacing=std::min(spacing,float(e%2==0?bw:bh)/float(perEdge[e]));
+    const int size=std::clamp(int(spacing)-1,3,layout.ring);
     for(size_t i=0;i<points.size();++i){
         const size_t zone=nl::zoneIndex(i,activeConfig);
         const auto c=nl::estimateLedSrgb({comparison->corrected[zone*3]/255.f,comparison->corrected[zone*3+1]/255.f,comparison->corrected[zone*3+2]/255.f},previewConfig);
         const auto d=previewDot(layout,points[i]);RECT r{d.x-size/2,d.y-size/2,d.x-size/2+size,d.y-size/2+size};
         auto brush=CreateSolidBrush(RGB(int(c.r*255+.5f),int(c.g*255+.5f),int(c.b*255+.5f)));FillRect(dc,&r,brush);DeleteObject(brush);
-        if(int(i)==previewSelected)frame(r,RGB(255,255,255),1);
+        if(int(i)==previewSelected)frame(r,RGB(255,255,255),2,2);
     }
-    frame(layout.before,RGB(70,80,110),1);frame(layout.after,RGB(70,80,110),1);
+    frame(b,RGB(70,80,110),1,1);
     SelectObject(dc,oldFont);DeleteObject(captionFont);
 }
 void paintColorStrip(HDC dc) {
@@ -416,7 +419,7 @@ void paintColorStrip(HDC dc) {
     SelectObject(dc,oldFont);DeleteObject(captionFont);
     if(!engine.running()){
         SetBkMode(dc,TRANSPARENT);SetTextColor(dc,nl::ui::muted);auto previous=SelectObject(dc,font);
-        RECT top{left,318,right,342},bottom{left,371,right,395};DrawTextW(dc,L"Capture à l'arrêt",-1,&top,DT_CENTER|DT_SINGLELINE);DrawTextW(dc,L"Démarre pour comparer les couleurs",-1,&bottom,DT_CENTER|DT_SINGLELINE);SelectObject(dc,previous);return;
+        RECT top{left,343,right,367},bottom{left,423,right,447};DrawTextW(dc,L"Capture à l'arrêt",-1,&top,DT_CENTER|DT_SINGLELINE);DrawTextW(dc,L"Démarre pour comparer les couleurs",-1,&bottom,DT_CENTER|DT_SINGLELINE);SelectObject(dc,previous);return;
     }
     auto state=engine.snapshot();if(state.colors.empty()||state.colors.size()!=size_t(activeConfig.count()))return;
     const bool transitions=SendMessageW(previewTransitions,BM_GETCHECK,0,0)==BST_CHECKED;
@@ -433,11 +436,11 @@ void paintColorStrip(HDC dc) {
         }
         BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=LONG(count);info.bmiHeader.biHeight=-1;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
         SetStretchBltMode(dc,COLORONCOLOR);
-        StretchDIBits(dc,left,y,width,24,0,0,int(count),1,pixels.data(),&info,DIB_RGB_COLORS,SRCCOPY);
+        StretchDIBits(dc,left,y,width,50,0,0,int(count),1,pixels.data(),&info,DIB_RGB_COLORS,SRCCOPY);
         int offset=0;auto divider=CreateSolidBrush(nl::ui::background);
-        for(int side=0;side<3;++side){offset+=counts[side];RECT line{left+width*offset/int(count),y,left+2+width*offset/int(count),y+24};FillRect(dc,&line,divider);}DeleteObject(divider);
+        for(int side=0;side<3;++side){offset+=counts[side];RECT line{left+width*offset/int(count),y,left+2+width*offset/int(count),y+50};FillRect(dc,&line,divider);}DeleteObject(divider);
     };
-    draw(comparison.corrected,371,true);draw(comparison.source,318,false);
+    draw(comparison.corrected,410,true);draw(comparison.source,330,false);
 }
 void saveSettings() {
     const auto path=iniPath();
@@ -652,7 +655,7 @@ int verifyUILayout(HWND window){
     void* pixels=nullptr;auto bitmap=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&pixels,nullptr,0);auto previous=SelectObject(dc,bitmap);int errors=0;
     auto utf8=[](const std::wstring& w){int n=WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),nullptr,0,nullptr,nullptr);std::string v(size_t(n),'\0');WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),v.data(),n,nullptr,nullptr);return v;};
     // Longest texts these fields show at run time, so the fit check covers them.
-    nl::ui::setText(statusWindow,L"DXGI + calcul GPU | Contraste 40 % | Moyenne visuelle | Bandes noires : haut/bas 13 %, côtés 12 %\nAdalight : trames USB écrites (réception non confirmée)\nImages nouvelles : 30.1/s | Sortie : 34.2/s | Capture CPU : 0.2 ms | Reconnexions : 0\nUSB : plafond prudent 34.9 trames/s à ce débit.");
+    nl::ui::setText(statusWindow,L"DXGI + calcul GPU | Contraste 40 % | Moyenne visuelle | Bandes noires : haut/bas 13 %, côtés 12 %\nAdalight : trames USB écrites (réception non confirmée) | plafond USB 34.9 trames/s\nImages nouvelles : 30.1/s | Sortie : 34.2/s | Capture CPU : 0.2 ms | Reconnexions : 0");
     nl::ui::setText(telemetryText,L"CarXStreet  ·  mesure pilote\nFPS  144    1 % bas  98\nTemps d'image  6,9 ms\nÉcran  144 images/s\nCapture  30/s    LED  35/s");
     nl::ui::setText(overlayState,L"Overlay actif. Ce Windows ne permet pas de l'exclure de la capture : il est placé hors des zones lues par les LED.\nFPS du jeu : relance Nullight en administrateur.");
     nl::ui::setText(previewDetail,L"Gauche • LED physique 86 • sa zone est encadrée sur l'écran");
@@ -731,7 +734,7 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         }
         case WM_ACTIVATE:syncVisualTimers(hwnd,LOWORD(wp)!=WA_INACTIVE&&!IsIconic(hwnd));break;
         case WM_SIZE:case WM_SHOWWINDOW:syncVisualTimers(hwnd,nl::ui::foregroundVisible(hwnd));break;
-        case WM_CLOSE:if(checked(trayToggle)){hideToTray(hwnd);return 0;}break;
+        case WM_CLOSE:screenMarkers.hideZone();if(checked(trayToggle)){hideToTray(hwnd);return 0;}break;
         case WM_DISPLAYCHANGE:if(interfaceReady){refreshScreens();applyOverlay();screenMarkers.hideZone();if(screenMarkers.ringVisible()){screenMarkers.hideRing();applyRing();}}break;
         case WM_COMMAND:
             if(LOWORD(wp)==112&&HIWORD(wp)==BN_CLICKED){nl::ui::setMotionEnabled(SendMessageW(reinterpret_cast<HWND>(lp),BM_GETCHECK,0,0)==BST_CHECKED);WritePrivateProfileStringW(L"Nullight",L"animatedTheme",nl::ui::motionEnabled()?L"1":L"0",iniPath().c_str());return 0;}
@@ -740,6 +743,7 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
                 WritePrivateProfileStringW(L"Nullight",L"previewShape",std::to_wstring(selection(previewShape)).c_str(),iniPath().c_str());
                 applyPreviewShape();return 0;
             }
+            if(LOWORD(wp)==IDCANCEL&&lp==0){screenMarkers.hideZone();previewSelected=-1;RECT r=contentRect(previewArea());InvalidateRect(hwnd,&r,FALSE);return 0;} // Escape.
             if(HIWORD(wp)==BN_CLICKED&&LOWORD(wp)>=200&&LOWORD(wp)<=205){showPage(LOWORD(wp)-200);return 0;}
             if((LOWORD(wp)==120&&HIWORD(wp)==BN_CLICKED)||((LOWORD(wp)==121||LOWORD(wp)==122)&&HIWORD(wp)==CBN_SELCHANGE)){if(interfaceReady){saveOverlaySettings();applyOverlay();}return 0;}
             if(LOWORD(wp)==123&&HIWORD(wp)==BN_CLICKED){relaunchElevated(hwnd);return 0;}
@@ -751,7 +755,7 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             }
             if(HIWORD(wp)==BN_CLICKED)switch(LOWORD(wp)) {
                 case 101: {auto c=readConfig();saveSettings();engine.start(c,selection(modeControl));activeMode=selection(modeControl);activeConfig=c;hasConfig=true;refreshSummary();showPage(0);return 0;}
-                case 102: {engine.stop();nl::ui::setText(statusWindow,engine.snapshot().output.c_str());refreshSummary();InvalidateRect(hwnd,nullptr,FALSE);return 0;}
+                case 102: {screenMarkers.hideZone();previewSelected=-1;engine.stop();nl::ui::setText(statusWindow,engine.snapshot().output.c_str());refreshSummary();InvalidateRect(hwnd,nullptr,FALSE);return 0;}
                 case 103: exportReport();return 0;
                 case 105: showPattern();return 0;
                 case 110: MessageBoxW(hwnd,L"Une case correspond à une LED.\n\nSur ton écran : la couleur moyenne de sa zone.\nAprès réglages : la même image avec gamma, luminosité et calibration. Une différence de clarté est normale.\n\nVoir le lissage : ajoute les transitions réelles ; le bas peut alors garder brièvement une ancienne teinte. Laisse cette case décochée pour comparer les réglages.\n\nLes flèches indiquent l'ordre de lecture des cases, pas le sens du câble :\nHaut : gauche vers droite ; Droite : haut vers bas ;\nBas : droite vers gauche ; Gauche : bas vers haut.\n\nAvec des LED déplacées, les cases sont regroupées selon leur côté le plus proche, puis triées dans cet ordre. Clique une case pour voir son numéro physique.",L"Lire les couleurs et les flèches",MB_OK|MB_ICONINFORMATION);return 0;
@@ -770,16 +774,20 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             int x=int(short(LOWORD(lp))),y=int(short(HIWORD(lp)));if(!sidebarOpen)x=232+MulDiv(x-96,920,1056);
             const int rawX=int(short(LOWORD(lp)));
             const RECT area=previewArea();
-            if(page==0&&hasConfig&&x>=area.left&&x<area.right&&y>=(screenShapedPreview()?area.top:318)&&y<area.bottom){
+            if(page==0&&hasConfig&&x>=area.left&&x<area.right&&y>=(screenShapedPreview()?area.top:330)&&y<area.bottom){
                 auto walk=nl::screenWalk(activeConfig);int edge=0;size_t led=0;
                 if(screenShapedPreview()){
-                    const int hit=screenPreviewHit(rawX,y);if(hit<0)return 0;led=size_t(hit);previewSelected=hit;
+                    const int hit=screenPreviewHit(rawX,y);
+                    // Click beside the LEDs, or on the LED already shown: remove the outline.
+                    if(hit<0||(screenMarkers.zoneLed()==hit+1&&previewSelected==hit)){screenMarkers.hideZone();previewSelected=-1;RECT r=contentRect(area);InvalidateRect(hwnd,&r,FALSE);return 0;}
+                    led=size_t(hit);previewSelected=hit;
                     RECT r=contentRect(area);InvalidateRect(hwnd,&r,FALSE);
                     for(int e=0;e<4;++e)if(std::find(walk[e].begin(),walk[e].end(),led)!=walk[e].end())edge=e;
                 }else{
                     size_t zone=size_t((x-405)*activeConfig.count()/407);size_t local=zone;int counts[]{int(walk[0].size()),int(walk[1].size()),int(walk[2].size()),int(walk[3].size())};
                     while(edge<3&&local>=size_t(counts[edge])){local-=size_t(counts[edge]);++edge;}
                     led=walk[edge][local];
+                    if(screenMarkers.zoneLed()==int(led)+1){screenMarkers.hideZone();nl::ui::setText(previewDetail,L"Cadre retiré · clique une case pour voir sa LED.");return 0;}
                 }
                 const wchar_t* sides[]{L"Haut",L"Droite",L"Bas",L"Gauche"};
                 // Outline on the real screen the part of the image this LED reads, for 4 s.
@@ -791,6 +799,7 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             }break;
         }
         case WM_TIMER: {
+            screenMarkers.expireZone(); // Second path for the 4 s zone outline.
             if(!nl::ui::foregroundVisible(hwnd))return 0;
             if(wp==3){updateSidebar();if(nl::ui::animate(hwnd)){backdropPage=-1;InvalidateRect(hwnd,nullptr,FALSE);nl::ui::repaintChildren(hwnd);}return 0;}
             if(wp==2){if(page==0&&engine.running()){
@@ -803,9 +812,10 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             const auto now=steady_clock::now();const auto s=engine.snapshot();const double dt=duration<double>(now-previous).count();
             const auto frames=s.frames>=previousFrames?s.frames-previousFrames:0;
             const auto sends=s.sends>=previousSends?s.sends-previousSends:0;
-            std::wostringstream text;text<<s.capture<<L"\n"<<s.output<<L"\n"<<std::fixed<<std::setprecision(1)
-                <<L"Images nouvelles : "<<frames/std::max(.001,dt)<<L"/s | Sortie : "<<sends/std::max(.001,dt)<<L"/s | Capture CPU : "<<s.captureMs<<L" ms | Reconnexions : "<<s.reconnects;
-            if(hasConfig&&activeConfig.protocol==2)text<<L"\nUSB : plafond prudent "<<std::min(double(activeConfig.fps),nl::serialMaxFps(activeConfig.count(),activeConfig.baud)*.8)<<L" trames/s à ce débit.";
+            // Three compact lines: capture, output (with the USB ceiling), rates.
+            std::wostringstream text;text<<s.capture<<L"\n"<<s.output<<std::fixed<<std::setprecision(1);
+            if(hasConfig&&activeConfig.protocol==2)text<<L" | plafond USB "<<std::min(double(activeConfig.fps),nl::serialMaxFps(activeConfig.count(),activeConfig.baud)*.8)<<L" trames/s";
+            text<<L"\nImages nouvelles : "<<frames/std::max(.001,dt)<<L"/s | Sortie : "<<sends/std::max(.001,dt)<<L"/s | Capture CPU : "<<s.captureMs<<L" ms | Reconnexions : "<<s.reconnects;
             nl::ui::setText(statusWindow,text.str().c_str());previousFrames=s.frames;previousSends=s.sends;previous=now;
 
             // No live desktop thumbnail: avoid extra readbacks and rendering during games.
@@ -920,7 +930,15 @@ int testPreviewTools(HINSTANCE instance){
     RECT zoneRect{};const bool zoneOk=zone&&excluded(guides.zoneWindow())&&GetWindowRect(guides.zoneWindow(),&zoneRect)&&zoneRect.right>zoneRect.left;
     log<<"zone outline "<<(zoneOk?"ok":"missing")<<" ("<<(zoneRect.right-zoneRect.left)<<"x"<<(zoneRect.bottom-zoneRect.top)<<"), LED ring "<<(ringOk?"ok, 4 strips excluded from capture":"missing")<<"\n";
     guides.hideZone();guides.hideRing();
-    return failures==0&&zoneOk&&ringOk?0:1;
+    // A timed outline must disappear on its own (window timer), and expireZone() must
+    // remove it too when called after the delay.
+    guides.showZone(screen,nl::physicalZones(frame)[3],4,1);
+    for(int i=0;i<70&&guides.zoneVisible();++i){MSG msg{};while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))DispatchMessageW(&msg);std::this_thread::sleep_for(milliseconds(20));}
+    const bool timerHides=!guides.zoneVisible();
+    guides.showZone(screen,nl::physicalZones(frame)[3],4,1);std::this_thread::sleep_for(milliseconds(1100));guides.expireZone();
+    const bool expireHides=!guides.zoneVisible();
+    log<<"Timed outline: window timer "<<(timerHides?"hides it":"FAILED")<<", backup expiry "<<(expireHides?"hides it":"FAILED")<<"\n";
+    return failures==0&&zoneOk&&ringOk&&timerHides&&expireHides?0:1;
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int show) {
     nl::disablePowerThrottling();

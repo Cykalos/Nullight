@@ -25,6 +25,10 @@ public:
     bool showZone(RECT monitor, Zone zone, int ledNumber, int seconds = 0);
     void hideZone();
     bool zoneVisible() const { return zone_ != nullptr; }
+    int zoneLed() const { return zone_ ? zoneLed_ : 0; } // LED number shown, 0 if none.
+    // Hides a timed outline whose delay has passed. The outline's own timer does this
+    // too; owners call it from their timers as a second, independent path.
+    void expireZone() { if (zone_ && zoneDeadline_ && GetTickCount64() >= zoneDeadline_) hideZone(); }
     bool showRing(RECT monitor, RingSource source);
     void hideRing();
     bool ringVisible() const { return strips_[0] != nullptr; }
@@ -33,6 +37,8 @@ public:
     HWND ringWindow(int side) const { return strips_[side]; }
 private:
     HWND zone_ = nullptr;
+    int zoneLed_ = 0;
+    ULONGLONG zoneDeadline_ = 0;
     HWND strips_[4]{}; // Top, right, bottom, left.
     RECT monitor_{};
     RingSource source_;

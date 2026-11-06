@@ -56,7 +56,7 @@ void applyPreviewShape(){
     // The screen view uses the whole card: row labels and the detail line make room
     // (the clicked LED is written inside the right screen).
     if(page==0)for(auto h:{previewBeforeLabel,previewAfterLabel,previewDetail})ShowWindow(h,screen?SW_HIDE:SW_SHOW);
-    RECT r=contentRect({252,292,812,430});InvalidateRect(mainWindow,&r,FALSE);
+    RECT r=contentRect({252,292,812,520});InvalidateRect(mainWindow,&r,FALSE);
 }
 void showPage(int next){
     page=next;
@@ -103,19 +103,20 @@ void createInterface(){
     {auto help=button(L"?",776,255,36,110);nl::ui::tooltip(help,L"À quoi sert l'aperçu des couleurs : clique pour l'explication.");}
     previewTransitions=control(L"BUTTON",L"Voir le lissage",BS_AUTOCHECKBOX|WS_TABSTOP,622,259,145,23,111);
     nl::ui::tooltip(previewTransitions,L"Décoché : avant/après sur la même image, pour comparer seulement les réglages de couleur. Coché : montre aussi les transitions réelles ; des teintes de l'image précédente peuvent alors rester brièvement en bas. Cela ne change pas l'éclairage.");
-    auto imageLabel=control(L"STATIC",L"Sur ton écran",0,252,322,145,26);previewBeforeLabel=imageLabel;
+    auto imageLabel=control(L"STATIC",L"Sur ton écran",0,252,342,145,26);previewBeforeLabel=imageLabel;
     nl::ui::tooltip(imageLabel,L"Couleurs moyennes des zones capturées, avant calibration. Parcours : haut → droite → bas → gauche. Les fenêtres visibles font partie de la capture.");
-    auto ledLabel=control(L"STATIC",L"Après réglages",0,252,375,145,26);
+    auto ledLabel=control(L"STATIC",L"Après réglages",0,252,422,145,26);
     previewAfterLabel=ledLabel;
     nl::ui::tooltip(ledLabel,L"Comparaison sur la même image après calibration. Coche Voir le lissage pour inclure les transitions, qui peuvent garder brièvement une ancienne couleur. Il s'agit d'une estimation, pas d'une mesure des LED ni du mur.");
-    previewDetail=control(L"STATIC",L"Même image sur les deux lignes · clique une case pour voir sa LED.",0,252,404,560,27);
-    label(L"Mode",252,439,105);
-    modeControl=control(WC_COMBOBOXW,L"",CBS_DROPDOWNLIST|WS_TABSTOP,365,434,447,270);
+    previewDetail=control(L"STATIC",L"Même image sur les deux lignes · clique une case pour voir sa LED.",0,252,482,560,27);
+    label(L"Mode",252,535,105);
+    modeControl=control(WC_COMBOBOXW,L"",CBS_DROPDOWNLIST|WS_TABSTOP,365,530,447,270);
     for(const auto* s:{L"Capture écran",L"Mire rouge",L"Mire verte",L"Mire bleue",L"Mire blanche",L"Mire LED mobile / sens du ruban",L"Repérer LED 1 (blanche)",L"Sens : LED 1 rouge, LED 2 verte"})SendMessageW(modeControl,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(s));
     SendMessageW(modeControl,CB_SETCURSEL,0,0);nl::ui::helpForLabel(modeControl,L"Mode");
     label(L"TON PROFIL",880,263,248);setupSummary=control(L"STATIC",L"",0,880,304,248,196);
-    label(L"SUIVI DE LA CAPTURE",252,544,870);
-    statusWindow=control(L"STATIC",L"Prêt. Vérifie le port et le débit, puis applique tes réglages pour démarrer.",0,252,570,878,90);
+    label(L"SUIVI DE LA CAPTURE",252,604,190);
+    statusWindow=control(L"STATIC",L"Prêt. Vérifie le port et le débit, puis applique tes réglages pour démarrer.",0,452,600,678,62);
+    {static HFONT statusFont=CreateFontW(-14,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");SendMessageW(statusWindow,WM_SETFONT,reinterpret_cast<WPARAM>(statusFont),TRUE);}
     buildingPage=1;
     label(L"CONNEXION ET CONTRÔLEUR",256,143,370);
     button(L"Actualiser",682,134,128,104);
@@ -193,7 +194,7 @@ void createInterface(){
 }
 void paintDashboard(HDC dc,int width,int height){
     nl::ui::backgroundPaint(dc,width,height);nl::ui::sidebar(dc,{0,0,sidebarOpen?208:72,height});
-    if(page==0){for(auto r:{RECT{232,120,520,224},RECT{548,120,836,224},RECT{864,120,1152,224},RECT{232,242,836,502},RECT{860,242,1152,502},RECT{232,524,1152,666}})nl::ui::card(dc,contentRect(r));}
+    if(page==0){for(auto r:{RECT{232,120,520,224},RECT{548,120,836,224},RECT{864,120,1152,224},RECT{232,242,836,572},RECT{860,242,1152,572},RECT{232,594,1152,666}})nl::ui::card(dc,contentRect(r));}
     else if(page<=4){nl::ui::card(dc,contentRect({232,120,836,642}));nl::ui::card(dc,contentRect({860,120,1152,642}));}
     else nl::ui::card(dc,contentRect({232,120,1152,642}));
     nl::ui::card(dc,contentRect({232,684,1152,765}));
