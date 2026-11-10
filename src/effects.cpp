@@ -43,7 +43,7 @@ const wchar_t* effectTypeName(int type) {
 }
 const wchar_t* effectTypeHelp(int type) {
     static const wchar_t* help[]{
-        L"Une couleur sur tout le ruban. Avec plusieurs couleurs, un dégradé fixe fait le tour de l'écran. Vitesse et taille sans effet.",
+        L"Une couleur sur tout le ruban. Avec plusieurs couleurs, un dégradé fixe fait le tour de l'écran.",
         L"La lumière monte et descend doucement. Avec plusieurs couleurs, chaque respiration prend la suivante. Taille : profondeur de la variation.",
         L"Toutes les teintes défilent autour de l'écran. Les couleurs choisies sont ignorées. Taille : nombre d'arcs-en-ciel autour de l'écran.",
         L"Tes couleurs se fondent les unes dans les autres et tournent autour de l'écran. Taille : nombre de répétitions du dégradé.",

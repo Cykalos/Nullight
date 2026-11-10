@@ -103,7 +103,7 @@ Le menu de gauche est replié en icônes au démarrage. Survole la colonne pour 
 
 Clique une liste pour afficher ses choix. Les flèches du clavier changent la sélection ; F4 ouvre ou ferme la liste, Entrée valide et Échap ferme. Pour le port USB, tu peux également saisir directement COM4 ou un autre port.
 
-## Couleur fixe et effets lumineux (0.13.0)
+## Couleur fixe et effets lumineux (0.13.0, 0.14.0)
 
 Pour utiliser le ruban comme un éclairage classique, sans capture de l'écran :
 
@@ -115,13 +115,24 @@ L'éditeur d'effets :
 
 | Réglage | Rôle |
 |---|---|
-| Type | Couleur unie, Respiration, Arc-en-ciel, Dégradé animé, Comètes, Scintillement, Feu. Le texte d'aide sous les réglages décrit le type choisi. |
+| Type | Couleur unie, Respiration, Arc-en-ciel, Dégradé animé, Comètes, Scintillement, Feu, ou Création libre (voir plus bas). Le texte d'aide sous les réglages décrit le type choisi. |
 | Couleurs / Nombre | 1 à 4 couleurs. Cliquer sur une case pour la changer. |
 | Vitesse (%) | 100 % = vitesse normale, de 10 à 500 %. |
 | Taille (%) | Son rôle dépend du type : longueur de traîne (comètes), densité (scintillement), nombre de répétitions (arc-en-ciel, dégradé), profondeur (respiration). |
 | Sens inverse | Fait tourner l'effet dans l'autre sens autour de l'écran. |
 
-Si le ruban tourne déjà en mode « Effet lumineux », il suit chaque modification en direct. **Utiliser cet effet** choisit l'effet et passe le ruban dessus. Les effets sont enregistrés dans `Nullight.effects` ; ce fichier peut être copié vers un autre PC.
+Si le ruban tourne déjà en mode « Effet lumineux », il montre l'effet affiché dans l'éditeur. **Enregistrer** écrit la liste dans `Nullight.effects` (ce fichier peut être copié vers un autre PC). **Utiliser cet effet** enregistre et passe le ruban dessus. **Fermer** remet l'effet en cours et propose d'enregistrer les modifications.
+
+### Création libre (0.14.0)
+
+**Nouvelle création** crée un effet à peindre soi-même. Décocher **Lecture** pour peindre, la cocher pour voir le résultat.
+
+- **Repères de couleur** : clic sur le contour de LED pour en ajouter un (il prend la couleur du repère sélectionné), glisser pour le déplacer, double-clic ou case **Couleur** pour changer sa couleur, clic droit ou **Supprimer le repère** pour l'enlever.
+- **Dégradé doux** : coché, les couleurs se fondent d'un repère au suivant ; décoché, chaque repère garde sa couleur jusqu'au suivant, pour des zones nettes (par exemple une couleur par côté de l'écran).
+- **Étapes** : jusqu'à 16 dessins joués à la suite, en boucle. **Durée** : temps d'affichage de l'étape. **Fondu** : passage progressif vers l'étape suivante. Les flèches changent l'ordre.
+- **Tours/min** : fait tourner tout le dessin (0 = immobile). **Sens inverse** : tourne dans l'autre sens. **Vitesse** : accélère ou ralentit toute la séquence.
+
+Exemples : une couleur par côté avec **Dégradé doux** décoché ; deux étapes de couleurs différentes avec 5 s de fondu pour une ambiance qui change lentement ; un seul repère clair sur fond sombre et 30 tours/min pour un phare tournant.
 
 Le profil de LED et les gains RGB restent appliqués pour que les couleurs choisies soient justes sur le mur. Le contraste naturel, la compensation du blanc et la vibrance ne servent qu'à l'image d'écran : ils sont ignorés dans ces modes.
 

@@ -209,6 +209,9 @@ struct EffectsEditor {
         for (HWND h : colorRows) ShowWindow(h, !free && colorsUsed ? SW_SHOW : SW_HIDE);
         for (HWND h : sizeRows) ShowWindow(h, free ? SW_HIDE : SW_SHOW);
         for (HWND h : customRows) ShowWindow(h, free ? SW_SHOW : SW_HIDE);
+        // A plain color does not move: speed and size do nothing there.
+        const bool moving = effect().type != EffectStatic;
+        EnableWindow(speed, moving); EnableWindow(size, moving);
         SetWindowPos(reverse, nullptr, 290, free ? 212 : (colorsUsed ? 294 : 214), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         SetWindowPos(help, nullptr, 290, free ? 456 : (colorsUsed ? 334 : 254), 390, free ? 130 : 110, SWP_NOZORDER | SWP_NOACTIVATE);
         RECT columns{280, 120, 1230, 690};
