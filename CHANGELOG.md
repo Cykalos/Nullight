@@ -3,6 +3,48 @@
 Chaque version est décrite en français puis en anglais.
 Each version is described in French, then in English.
 
+## 0.13.0 — 2026-11-10
+
+### Français
+
+**Éclairage sans capture : couleur fixe et effets lumineux**
+- Le choix **Mode** du tableau de bord propose deux nouveaux modes en plus de « Capture écran » et des mires : **Couleur fixe** et **Effet lumineux**. Le ruban fonctionne alors comme un éclairage classique, sans capturer l'écran.
+- **Couleur fixe** : le bouton « Couleur… » à côté du mode ouvre le sélecteur de couleur de Windows. La couleur est appliquée tout de suite si le ruban tourne déjà dans ce mode.
+- **Effet lumineux** : le bouton « Effets… » ouvre l'éditeur d'effets.
+  - Liste d'effets : créer, dupliquer, renommer, supprimer.
+  - 7 types : couleur unie (ou dégradé fixe), respiration, arc-en-ciel, dégradé animé, comètes, scintillement, feu.
+  - Réglages : 1 à 4 couleurs, vitesse (10 à 500 %), taille (5 à 100 %, son rôle dépend du type), sens inverse.
+  - Aperçu animé des LED autour d'un écran, avec la disposition réelle du ruban.
+  - Quand le ruban est déjà en mode « Effet lumineux », il suit les modifications en direct. « Utiliser cet effet » passe le ruban sur l'effet choisi.
+- Sept effets prêts à l'emploi : Blanc chaud, Respiration bleue, Arc-en-ciel, Coucher de soleil, Comètes néon, Ciel étoilé, Feu de cheminée.
+- Les effets sont enregistrés dans `Nullight.effects`, à côté de `Nullight.ini`. Le mode, la couleur fixe et l'effet choisi sont retenus au prochain démarrage.
+- En mode éclairage, le profil de LED et les gains RGB restent appliqués (un blanc choisi reste blanc sur le mur) ; le contraste naturel, la compensation du blanc et la vibrance, propres à l'image d'écran, sont ignorés.
+
+**Tests**
+- Rendu des effets : couleur fixe, mouvement, sens inverse, niveaux de respiration, plage du scintillement, chaleur du feu, enregistrement et relecture des effets.
+- Moteur : une couleur fixe rouge atteint toutes les LED ; un effet en cours bouge et suit une modification en direct.
+- L'éditeur d'effets est ajouté au contrôle automatique des textes coupés.
+
+### English
+
+**Lighting without capture: fixed color and lighting effects**
+- The dashboard **Mode** choice offers two new modes besides "Capture écran" (screen capture) and the test patterns: **Couleur fixe** (fixed color) and **Effet lumineux** (lighting effect). The strip then works as a regular light, without capturing the screen.
+- **Fixed color**: the "Couleur…" button next to the mode opens the Windows color picker. The color applies at once if the strip already runs in this mode.
+- **Lighting effect**: the "Effets…" button opens the effects editor.
+  - Effect list: create, duplicate, rename, delete.
+  - 7 types: solid color (or fixed gradient), breathing, rainbow, moving gradient, comets, twinkle, fire.
+  - Settings: 1 to 4 colors, speed (10–500%), size (5–100%, its role depends on the type), reverse direction.
+  - Animated preview of the LEDs around a screen, using the strip's real layout.
+  - When the strip already runs in "Effet lumineux" mode, it follows edits live. "Utiliser cet effet" (use this effect) switches the strip to the chosen effect.
+- Seven ready-made effects: warm white, blue breathing, rainbow, sunset, neon comets, starry sky, fireplace.
+- Effects are saved in `Nullight.effects`, next to `Nullight.ini`. The mode, fixed color and chosen effect are restored on the next start.
+- In lighting modes the LED profile and RGB gains still apply (a chosen white stays white on the wall); natural contrast, white compensation and vibrance, which only make sense for screen content, are skipped.
+
+**Tests**
+- Effect rendering: fixed color, motion, reverse direction, breathing levels, twinkle range, fire warmth, saving and loading effects.
+- Engine: a fixed red reaches every LED; a running effect moves and follows a live edit.
+- The effects editor is added to the automatic clipped-text check.
+
 ## 0.12.3 — 2026-11-06
 
 ### Français

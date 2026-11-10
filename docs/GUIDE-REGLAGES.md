@@ -90,7 +90,7 @@ Commencer avec les gains, la saturation et les gamma de canal à 1, et le contra
 - **Sur ton écran** : moyenne des zones avant calibration, contraste et lissage.
 - **Après réglages** : estimation sur la même capture après calibration ; le lissage est ajouté uniquement si Voir le lissage est coché. Ce n'est pas une mesure du ruban, du mur ou de la réception du contrôleur.
 - Les deux bandes suivent le parcours spatial **haut → droite → bas → gauche**, indépendamment de l’ordre physique du câblage.
-- **Mode** : capture écran, mires RGB/blanche, LED mobile ou repères physiques. Les mires ne subissent pas le contraste naturel ; les repères physiques ignorent le décalage des zones.
+- **Mode** : capture écran, couleur fixe, effet lumineux, mires RGB/blanche, LED mobile ou repères physiques. Les mires ne subissent pas le contraste naturel ; les repères physiques ignorent le décalage des zones.
 - **Mire écran** : après démarrage en capture écran, affiche quatre quadrants colorés sur le moniteur source. Échap ou clic ferme la mire.
 - **Arrêter et éteindre** : tente d'envoyer une trame noire avant de fermer la connexion ; vérifier physiquement l'extinction.
 - **Diagnostic** : configuration et compteurs dans un fichier texte à côté du logiciel. Aucun envoi en ligne. Les FPS du jeu et la lumière physique ne sont pas mesurés.
@@ -102,6 +102,28 @@ Le fond Nebula est animé tant que Nullight est visible au premier plan. Il se f
 Le menu de gauche est replié en icônes au démarrage. Survole la colonne pour afficher les noms des pages ; elle se replie quand le pointeur la quitte. Le contenu utilise automatiquement la place libérée.
 
 Clique une liste pour afficher ses choix. Les flèches du clavier changent la sélection ; F4 ouvre ou ferme la liste, Entrée valide et Échap ferme. Pour le port USB, tu peux également saisir directement COM4 ou un autre port.
+
+## Couleur fixe et effets lumineux (0.13.0)
+
+Pour utiliser le ruban comme un éclairage classique, sans capture de l'écran :
+
+1. Dans **Mode**, choisir **Couleur fixe** ou **Effet lumineux**.
+2. Le bouton à droite devient **Couleur…** (sélecteur de couleur de Windows) ou **Effets…** (éditeur d'effets).
+3. **Appliquer et démarrer**. Pour revenir à l'Ambilight, choisir **Capture écran** puis redémarrer.
+
+L'éditeur d'effets :
+
+| Réglage | Rôle |
+|---|---|
+| Type | Couleur unie, Respiration, Arc-en-ciel, Dégradé animé, Comètes, Scintillement, Feu. Le texte d'aide sous les réglages décrit le type choisi. |
+| Couleurs / Nombre | 1 à 4 couleurs. Cliquer sur une case pour la changer. |
+| Vitesse (%) | 100 % = vitesse normale, de 10 à 500 %. |
+| Taille (%) | Son rôle dépend du type : longueur de traîne (comètes), densité (scintillement), nombre de répétitions (arc-en-ciel, dégradé), profondeur (respiration). |
+| Sens inverse | Fait tourner l'effet dans l'autre sens autour de l'écran. |
+
+Si le ruban tourne déjà en mode « Effet lumineux », il suit chaque modification en direct. **Utiliser cet effet** choisit l'effet et passe le ruban dessus. Les effets sont enregistrés dans `Nullight.effects` ; ce fichier peut être copié vers un autre PC.
+
+Le profil de LED et les gains RGB restent appliqués pour que les couleurs choisies soient justes sur le mur. Le contraste naturel, la compensation du blanc et la vibrance ne servent qu'à l'image d'écran : ils sont ignorés dans ces modes.
 
 ## Aperçu en forme d'écran (0.12.0)
 

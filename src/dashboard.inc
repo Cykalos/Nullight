@@ -110,9 +110,13 @@ void createInterface(){
     nl::ui::tooltip(ledLabel,L"Comparaison sur la même image après calibration. Coche Voir le lissage pour inclure les transitions, qui peuvent garder brièvement une ancienne couleur. Il s'agit d'une estimation, pas d'une mesure des LED ni du mur.");
     previewDetail=control(L"STATIC",L"Même image sur les deux lignes · clique une case pour voir sa LED.",0,252,482,560,27);
     label(L"Mode",252,627,105);
-    modeControl=control(WC_COMBOBOXW,L"",CBS_DROPDOWNLIST|WS_TABSTOP,365,622,447,270);
-    for(const auto* s:{L"Capture écran",L"Mire rouge",L"Mire verte",L"Mire bleue",L"Mire blanche",L"Mire LED mobile / sens du ruban",L"Repérer LED 1 (blanche)",L"Sens : LED 1 rouge, LED 2 verte"})SendMessageW(modeControl,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(s));
-    SendMessageW(modeControl,CB_SETCURSEL,0,0);nl::ui::helpForLabel(modeControl,L"Mode");
+    modeControl=control(WC_COMBOBOXW,L"",CBS_DROPDOWNLIST|WS_TABSTOP,365,622,275,300,115);
+    lightingButton=button(L"Effets…",652,620,160,114);
+    nl::ui::tooltip(lightingButton,L"Couleur fixe : choisis la couleur du ruban. Effet lumineux : crée et règle tes effets (respiration, arc-en-ciel, comète, feu…), avec un aperçu animé. Le ruban suit tes réglages en direct quand il est déjà en mode éclairage.");
+    for(const auto* s:{L"Capture écran",L"Couleur fixe",L"Effet lumineux",L"Mire rouge",L"Mire verte",L"Mire bleue",L"Mire blanche",L"Mire LED mobile / sens du ruban",L"Repérer LED 1 (blanche)",L"Sens : LED 1 rouge, LED 2 verte"})SendMessageW(modeControl,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(s));
+    loadEffects();
+    {int saved=0;try{saved=std::stoi(setting(L"mode",L"0"));}catch(...){}SendMessageW(modeControl,CB_SETCURSEL,saved>=0&&saved<=2?saved:0,0);} // Test patterns are never restored.
+    updateLightingButton();nl::ui::helpForLabel(modeControl,L"Mode");
     label(L"TON PROFIL",880,256,248);setupSummary=control(L"STATIC",L"",0,880,284,248,158);
     label(L"SUIVI DE LA CAPTURE",880,476,248);
     statusWindow=control(L"STATIC",L"Prêt. Vérifie le port et le débit, puis applique tes réglages pour démarrer.",0,880,504,248,158);
