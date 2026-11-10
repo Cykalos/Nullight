@@ -1,10 +1,17 @@
-NULLIGHT 0.12.3 — VERSION DE TEST WINDOWS
+NULLIGHT 0.13.0 — VERSION DE TEST WINDOWS
 
 Quitte l'ancienne version et Hyperion pour libérer COM4.
 Lance Nullight.exe en conservant les autres fichiers de ce dossier.
 Tes réglages enregistrés précédemment sont conservés.
 Appliquer et démarrer lance l'Ambilight ; réduis ensuite la fenêtre pour jouer.
 Arrêter et éteindre arrête la capture et tente d'éteindre le ruban.
+
+COULEUR FIXE ET EFFETS — 0.13.0
+Tableau de bord > Mode : « Couleur fixe » ou « Effet lumineux »,
+puis le bouton « Couleur… » ou « Effets… » à côté, et Appliquer
+et démarrer. Le ruban éclaire sans capturer l'écran.
+L'éditeur d'effets crée ses propres effets (respiration,
+arc-en-ciel, comètes, feu…) avec un aperçu animé.
 
 APERÇU EN FORME D'ÉCRAN — 0.12.0
 Tableau de bord > Aperçu des couleurs > « Forme d'écran » : les zones

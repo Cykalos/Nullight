@@ -13,6 +13,7 @@
 #include <shellapi.h>
 #include <windows.h>
 #include <commctrl.h>
+#include <commdlg.h>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
