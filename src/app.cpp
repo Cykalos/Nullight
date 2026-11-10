@@ -637,15 +637,23 @@ void chooseFixedColor(HWND owner){
     saveEffects();applyLightingLive();
 }
 void openEffects(HWND owner){
-    auto edited=effects;int chosen=selectedEffect;
-    const bool use=nl::editEffects(owner,hasConfig?activeConfig:readConfig(),edited,chosen,[](const nl::Effect& e){if(engine.running()&&activeMode==effectMode)engine.setEffect(e);});
-    effects=std::move(edited);if(effects.empty())effects=nl::defaultEffects();
-    selectedEffect=std::clamp(chosen,0,int(effects.size())-1);saveEffects();
+    // The strip previews what the editor shows; closing without "use" goes back to
+    // the effect in use, found by name since the list may have changed.
+    const std::wstring inUse=size_t(selectedEffect)<effects.size()?effects[size_t(selectedEffect)].name:L"";
+    auto library=effects;int chosen=selectedEffect;
+    const bool use=nl::editEffects(owner,hasConfig?activeConfig:readConfig(),library,chosen,
+        [](const nl::Effect& e){if(engine.running()&&activeMode==effectMode)engine.setEffect(e);},
+        [](const std::vector<nl::Effect>& saved){effects=saved;if(effects.empty())effects=nl::defaultEffects();
+            selectedEffect=std::clamp(selectedEffect,0,int(effects.size())-1);saveEffects();});
+    effects=library;if(effects.empty())effects=nl::defaultEffects();
+    if(use)selectedEffect=chosen;
+    else{selectedEffect=0;for(size_t i=0;i<effects.size();++i)if(effects[i].name==inUse){selectedEffect=int(i);break;}}
+    selectedEffect=std::clamp(selectedEffect,0,int(effects.size())-1);saveEffects();
     if(use){
         SendMessageW(modeControl,CB_SETCURSEL,2,0);updateLightingButton();
         WritePrivateProfileStringW(L"Nullight",L"mode",L"2",iniPath().c_str());
         SendMessageW(owner,WM_COMMAND,MAKEWPARAM(101,BN_CLICKED),0);
-    }else applyLightingLive(); // Back to the selected effect after previewing others.
+    }else applyLightingLive();
 }
 RECT capturedMonitor(){
     const auto& c=hasConfig?activeConfig:extraSettings;
@@ -757,9 +765,11 @@ int verifyUILayout(HWND window){
     SelectObject(dc,previous);DeleteObject(bitmap);DeleteDC(dc);ReleaseDC(nullptr,screen);return errors?1:0;
 }
 bool visualTimersRunning=false;
+// The preview follows a lighting effect at 30 images per second; screen capture keeps 10.
+UINT previewInterval(){return engine.running()&&lightingMode(activeMode)?33:100;}
 void syncVisualTimers(HWND window,bool active){
     if(active==visualTimersRunning)return;visualTimersRunning=active;
-    if(active){SetTimer(window,1,500,nullptr);SetTimer(window,2,100,nullptr);SetTimer(window,3,125,nullptr);InvalidateRect(window,nullptr,FALSE);nl::ui::repaintChildren(window);}
+    if(active){SetTimer(window,1,500,nullptr);SetTimer(window,2,previewInterval(),nullptr);SetTimer(window,3,125,nullptr);InvalidateRect(window,nullptr,FALSE);nl::ui::repaintChildren(window);}
     else for(UINT_PTR id:{1,2,3})KillTimer(window,id);
 }
 void renderMainFrame(HWND window,HDC buffer){
@@ -834,7 +844,7 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
                 return 0;
             }
             if(HIWORD(wp)==BN_CLICKED)switch(LOWORD(wp)) {
-                case 101: {auto c=readConfig();saveSettings();const int mode=engineMode(selection(modeControl));engine.setEffect(lightingEffect(mode));engine.start(c,mode);activeMode=mode;activeConfig=c;hasConfig=true;refreshSummary();showPage(0);return 0;}
+                case 101: {auto c=readConfig();saveSettings();const int mode=engineMode(selection(modeControl));engine.setEffect(lightingEffect(mode));engine.start(c,mode);activeMode=mode;if(visualTimersRunning)SetTimer(hwnd,2,previewInterval(),nullptr);activeConfig=c;hasConfig=true;refreshSummary();showPage(0);return 0;}
                 case 102: {screenMarkers.hideZone();previewSelected=-1;engine.stop();nl::ui::setText(statusWindow,engine.snapshot().output.c_str());refreshSummary();InvalidateRect(hwnd,nullptr,FALSE);return 0;}
                 case 103: exportReport();return 0;
                 case 105: showPattern();return 0;

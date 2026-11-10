@@ -6,12 +6,18 @@
 #include <vector>
 
 namespace nl {
-// Effect library editor: list, parameters and an animated preview around a screen.
-// `live` receives the effect being edited after each change (the strip can follow).
-// Returns true when the user chose "Utiliser cet effet"; `selected` is then the
-// effect to show. The list is edited in place either way.
+// Effects editor: the effect list, settings for the ready-made types, a painting
+// canvas and a scene timeline for free creations, and an animated preview.
+// - `live` receives the effect on display after each change, so a strip already
+//   running an effect can follow it.
+// - `save` receives the whole list when the user saves (button, "use", or the
+//   question on close). On return, `effects` is the list as last saved.
+// - Returns true when the user chose "Utiliser cet effet"; `selected` is then that
+//   effect's index. Otherwise `selected` is left unchanged.
 bool editEffects(HWND owner, const Config& config, std::vector<Effect>& effects, int& selected,
-                 const std::function<void(const Effect&)>& live);
-// Opens the editor briefly and returns the controls whose text does not fit.
+                 const std::function<void(const Effect&)>& live,
+                 const std::function<void(const std::vector<Effect>&)>& save);
+// Opens the editor briefly (a ready-made effect, then a free creation) and returns
+// the controls whose text does not fit.
 std::vector<std::wstring> effectsEditorTextOverflows(HWND owner, const Config& config);
 }

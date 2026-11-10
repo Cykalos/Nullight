@@ -38,7 +38,7 @@ Color hue(double h) {
 }
 
 const wchar_t* effectTypeName(int type) {
-    static const wchar_t* names[]{L"Couleur fixe", L"Respiration", L"Arc-en-ciel", L"Dégradé animé", L"Comète", L"Scintillement", L"Feu"};
+    static const wchar_t* names[]{L"Couleur fixe", L"Respiration", L"Arc-en-ciel", L"Dégradé animé", L"Comète", L"Scintillement", L"Feu", L"Création libre"};
     return type >= 0 && type < EffectTypeCount ? names[type] : L"?";
 }
 const wchar_t* effectTypeHelp(int type) {
@@ -50,12 +50,49 @@ const wchar_t* effectTypeHelp(int type) {
         L"Une ou plusieurs comètes (une par couleur) tournent autour de l'écran. Taille : longueur de la traîne.",
         L"Des LED s'allument et s'éteignent au hasard sur un fond très doux. Taille : densité des étincelles.",
         L"Des flammes vacillantes. Les couleurs vont de la plus froide à la plus chaude (par défaut rouge, orange, jaune). Taille : intensité.",
+        L"Peins tes propres étapes autour de l'écran. Clic sur le contour : ajoute un repère de couleur. Glisser : le déplace. Double-clic : change sa couleur. Clic droit : le supprime. Les étapes s'enchaînent avec un fondu.",
     };
     return type >= 0 && type < EffectTypeCount ? help[type] : L"";
 }
 
+bool effectUsesColors(int type) { return type != EffectRainbow && type != EffectCustom; }
+
+Color sceneColor(const Scene& scene, double position) {
+    const auto& stops = scene.stops;
+    if (stops.empty()) return {};
+    if (stops.size() == 1) return stops[0].color;
+    const double x = fract(position);
+    // Last mark at or before x, going around the loop.
+    size_t before = stops.size() - 1;
+    for (size_t i = 0; i < stops.size(); ++i) if (stops[i].position <= x) before = i;
+    if (!scene.smooth) return stops[before].color;
+    const size_t after = (before + 1) % stops.size();
+    const double from = stops[before].position, span = fract(stops[after].position - from);
+    if (span <= 1e-6) return stops[before].color;
+    return mix(stops[before].color, stops[after].color, float(std::clamp(fract(x - from) / span, 0.0, 1.0)));
+}
+
+namespace {
+// Marks sorted by position: rendering and the editor rely on it.
+bool sortedStops(const Scene& scene) {
+    for (size_t i = 1; i < scene.stops.size(); ++i) if (scene.stops[i].position < scene.stops[i - 1].position) return false;
+    return true;
+}
+bool validColor(Color c) { return c.r >= 0 && c.r <= 1 && c.g >= 0 && c.g <= 1 && c.b >= 0 && c.b <= 1; }
+}
+
 void Effect::validate() const {
     if (type < 0 || type >= EffectTypeCount) throw std::runtime_error("Type d'effet inconnu.");
+    if (spareColors.size() > 3) throw std::runtime_error("Couleurs de reserve invalides.");
+    for (const auto& c : spareColors) if (!validColor(c)) throw std::runtime_error("Couleur d'effet invalide.");
+    if (!(spin >= 0 && spin <= 60)) throw std::runtime_error("Rotation : 0 a 60 tours par minute attendus.");
+    if (scenes.empty() || scenes.size() > 16) throw std::runtime_error("Une creation utilise de 1 a 16 etapes.");
+    for (const auto& scene : scenes) {
+        if (scene.stops.empty() || scene.stops.size() > 64) throw std::runtime_error("Une etape utilise de 1 a 64 reperes.");
+        if (!sortedStops(scene)) throw std::runtime_error("Reperes d'etape non tries.");
+        for (const auto& stop : scene.stops) if (!(stop.position >= 0 && stop.position < 1) || !validColor(stop.color)) throw std::runtime_error("Repere d'etape invalide.");
+        if (!(scene.hold >= 0 && scene.hold <= 60 && scene.fade >= 0 && scene.fade <= 60)) throw std::runtime_error("Duree d'etape : 0 a 60 s attendus.");
+    }
     if (colors.empty() || colors.size() > 4) throw std::runtime_error("Un effet utilise de 1 a 4 couleurs.");
     for (const auto& c : colors) if (!(c.r >= 0 && c.r <= 1 && c.g >= 0 && c.g <= 1 && c.b >= 0 && c.b <= 1)) throw std::runtime_error("Couleur d'effet invalide.");
     if (!(speed >= .1f && speed <= 5)) throw std::runtime_error("Vitesse : 10 a 500 % attendus.");
@@ -66,6 +103,33 @@ std::vector<Color> renderEffect(const Effect& e, int count, double seconds) {
     e.validate();
     std::vector<Color> out(size_t(std::max(0, count)));
     const double t = seconds * e.speed;
+    if (e.type == EffectCustom) {
+        // Where the timeline is: scene k shown, then fading into scene k + 1.
+        double total = 0;
+        for (const auto& scene : e.scenes) total += scene.hold + (e.scenes.size() > 1 ? scene.fade : 0);
+        size_t k = 0; float blend = 0;
+        if (e.scenes.size() > 1 && total > 1e-3) {
+            double at = fract(t / total) * total;
+            for (k = 0; k < e.scenes.size(); ++k) {
+                const auto& scene = e.scenes[k];
+                if (at < scene.hold) break;
+                at -= scene.hold;
+                if (at < scene.fade) { blend = float(at / scene.fade); break; }
+                at -= scene.fade;
+            }
+            k = std::min(k, e.scenes.size() - 1);
+        }
+        const auto& current = e.scenes[k];
+        const auto& next = e.scenes[(k + 1) % e.scenes.size()];
+        const double turn = fract(t * e.spin / 60) * (e.reverse ? -1 : 1);
+        for (int led = 0; led < count; ++led) {
+            const double x = (led + .5) / count - turn;
+            Color c = sceneColor(current, x);
+            if (blend > 0) c = mix(c, sceneColor(next, x), blend);
+            out[size_t(led)] = {std::clamp(c.r, 0.f, 1.f), std::clamp(c.g, 0.f, 1.f), std::clamp(c.b, 0.f, 1.f)};
+        }
+        return out;
+    }
     for (int led = 0; led < count; ++led) {
         const int i = e.reverse ? count - 1 - led : led;
         const double x = (i + .5) / count; // Position around the loop, 0..1.
@@ -118,6 +182,20 @@ std::vector<Color> renderEffect(const Effect& e, int count, double seconds) {
     return out;
 }
 
+namespace {
+// A free creation shipped as an example: two painted scenes, slowly turning.
+Effect aurora() {
+    Effect e = newCustomEffect();
+    e.name = L"Aurore (création libre)";
+    e.spin = 2;
+    e.scenes = {
+        Scene{{{0, {0, .9f, .5f}}, {.33f, {.1f, .3f, 1}}, {.66f, {.6f, .1f, .9f}}}, 4, 3, true},
+        Scene{{{0, {.1f, .3f, 1}}, {.5f, {0, .85f, .7f}}}, 4, 3, true},
+    };
+    return e;
+}
+}
+
 std::vector<Effect> defaultEffects() {
     auto make = [](const wchar_t* name, int type, std::vector<Color> colors, float speed, float size) { Effect e; e.name = name; e.type = type; e.colors = std::move(colors); e.speed = speed; e.size = size; return e; };
     return {
@@ -128,7 +206,16 @@ std::vector<Effect> defaultEffects() {
         make(L"Comètes néon", EffectComet, {{0, .9f, 1}, {1, 0, .8f}}, 1, .4f),
         make(L"Ciel étoilé", EffectTwinkle, {{.55f, .65f, 1}, {1, .95f, .8f}}, .8f, .5f),
         make(L"Feu de cheminée", EffectFire, {{.6f, .05f, 0}, {1, .35f, 0}, {1, .75f, .2f}}, 1, .6f),
+        aurora(),
     };
+}
+
+Effect newCustomEffect() {
+    Effect e;
+    e.name = L"Ma création";
+    e.type = EffectCustom;
+    e.scenes = {Scene{{{0, {1, .35f, .05f}}, {.5f, {.15f, .3f, 1}}}, 3, 1.5f, true}};
+    return e;
 }
 
 std::wstring colorHex(Color c) {
@@ -149,6 +236,18 @@ bool parseColorHex(const std::wstring& text, Color& c) {
     return true;
 }
 
+namespace {
+// Splits on `separator`; an empty text gives no parts.
+std::vector<std::wstring> split(const std::wstring& text, wchar_t separator) {
+    std::vector<std::wstring> parts;
+    if (text.empty()) return parts;
+    size_t start = 0;
+    for (size_t at; (at = text.find(separator, start)) != std::wstring::npos; start = at + 1) parts.push_back(text.substr(start, at - start));
+    parts.push_back(text.substr(start));
+    return parts;
+}
+}
+
 std::wstring serializeEffects(const std::vector<Effect>& effects) {
     std::wostringstream out;
     for (const auto& e : effects) {
@@ -156,7 +255,15 @@ std::wstring serializeEffects(const std::vector<Effect>& effects) {
         for (auto ch : e.name) if (ch != L'|' && ch != L'\n' && ch != L'\r') name.push_back(ch);
         out << name << L'|' << e.type << L'|';
         for (size_t i = 0; i < e.colors.size(); ++i) out << (i ? L"," : L"") << colorHex(e.colors[i]);
-        out << L'|' << int(std::lround(e.speed * 100)) << L'|' << int(std::lround(e.size * 100)) << L'|' << (e.reverse ? 1 : 0) << L'\n';
+        out << L'|' << int(std::lround(e.speed * 100)) << L'|' << int(std::lround(e.size * 100)) << L'|' << (e.reverse ? 1 : 0) << L'|';
+        for (size_t i = 0; i < e.spareColors.size(); ++i) out << (i ? L"," : L"") << colorHex(e.spareColors[i]);
+        out << L'|' << int(std::lround(e.spin * 1000)) << L'|';
+        for (size_t k = 0; k < e.scenes.size(); ++k) {
+            const auto& scene = e.scenes[k];
+            out << (k ? L";" : L"") << int(std::lround(scene.hold * 1000)) << L':' << int(std::lround(scene.fade * 1000)) << L':' << (scene.smooth ? 1 : 0) << L':';
+            for (size_t i = 0; i < scene.stops.size(); ++i) out << (i ? L"," : L"") << int(std::lround(scene.stops[i].position * 1000)) << L'@' << colorHex(scene.stops[i].color);
+        }
+        out << L'\n';
     }
     return out.str();
 }
@@ -170,7 +277,7 @@ std::vector<Effect> parseEffects(const std::wstring& text) {
         size_t start = 0;
         for (size_t at; (at = line.find(L'|', start)) != std::wstring::npos; start = at + 1) parts.push_back(line.substr(start, at - start));
         parts.push_back(line.substr(start));
-        if (parts.size() != 6 || parts[0].empty()) continue;
+        if ((parts.size() != 6 && parts.size() != 9) || parts[0].empty()) continue;
         try {
             Effect e;
             e.name = parts[0];
@@ -188,6 +295,31 @@ std::vector<Effect> parseEffects(const std::wstring& text) {
             e.speed = std::stoi(parts[3]) / 100.f;
             e.size = std::stoi(parts[4]) / 100.f;
             e.reverse = parts[5] == L"1";
+            if (parts.size() == 9) {
+                e.spareColors.clear();
+                for (const auto& hex : split(parts[6], L',')) { Color c{}; if (!parseColorHex(hex, c)) throw std::runtime_error("color"); e.spareColors.push_back(c); }
+                e.spin = std::stoi(parts[7]) / 1000.f;
+                e.scenes.clear();
+                for (const auto& text : split(parts[8], L';')) {
+                    const auto fields = split(text, L':');
+                    if (fields.size() != 4) throw std::runtime_error("scene");
+                    Scene scene;
+                    scene.hold = std::stoi(fields[0]) / 1000.f;
+                    scene.fade = std::stoi(fields[1]) / 1000.f;
+                    scene.smooth = fields[2] == L"1";
+                    scene.stops.clear();
+                    for (const auto& mark : split(fields[3], L',')) {
+                        const size_t at = mark.find(L'@');
+                        if (at == std::wstring::npos) throw std::runtime_error("stop");
+                        ColorStop stop;
+                        stop.position = std::clamp(std::stoi(mark.substr(0, at)) / 1000.f, 0.f, .999f);
+                        if (!parseColorHex(mark.substr(at + 1), stop.color)) throw std::runtime_error("color");
+                        scene.stops.push_back(stop);
+                    }
+                    std::stable_sort(scene.stops.begin(), scene.stops.end(), [](const ColorStop& a, const ColorStop& b) { return a.position < b.position; });
+                    e.scenes.push_back(std::move(scene));
+                }
+            }
             e.validate();
             effects.push_back(std::move(e));
         } catch (...) {
