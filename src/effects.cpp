@@ -300,8 +300,8 @@ std::vector<Effect> parseEffects(const std::wstring& text) {
                 for (const auto& hex : split(parts[6], L',')) { Color c{}; if (!parseColorHex(hex, c)) throw std::runtime_error("color"); e.spareColors.push_back(c); }
                 e.spin = std::stoi(parts[7]) / 1000.f;
                 e.scenes.clear();
-                for (const auto& text : split(parts[8], L';')) {
-                    const auto fields = split(text, L':');
+                for (const auto& sceneText : split(parts[8], L';')) {
+                    const auto fields = split(sceneText, L':');
                     if (fields.size() != 4) throw std::runtime_error("scene");
                     Scene scene;
                     scene.hold = std::stoi(fields[0]) / 1000.f;

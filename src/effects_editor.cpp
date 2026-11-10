@@ -5,6 +5,7 @@
 #include <windowsx.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cwchar>
 #include <stdexcept>
 
@@ -643,6 +644,35 @@ LRESULT CALLBACK editorProc(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(window, message, wp, lp);
 }
 
+// Diagnostics: with NULLIGHT_SNAPSHOTS set to a folder, the layout probe saves each
+// state of the window there as a 32-bit BMP.
+void snapshot(HWND window, const std::wstring& what) {
+    wchar_t folder[MAX_PATH]{};
+    if (!GetEnvironmentVariableW(L"NULLIGHT_SNAPSHOTS", folder, MAX_PATH)) return;
+    RECT r{}; GetClientRect(window, &r);
+    const int w = r.right, h = r.bottom;
+    HDC screen = GetDC(nullptr), memory = CreateCompatibleDC(screen);
+    BITMAPINFO info{}; info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER); info.bmiHeader.biWidth = w; info.bmiHeader.biHeight = h;
+    info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (bitmap) {
+        auto old = SelectObject(memory, bitmap);
+        PrintWindow(window, memory, PW_CLIENTONLY | 0x2 /* PW_RENDERFULLCONTENT */);
+        SelectObject(memory, old);
+        GdiFlush();
+        const std::wstring path = std::wstring(folder) + L"\\effects-" + what + L".bmp";
+        if (FILE* f = _wfopen(path.c_str(), L"wb")) {
+            const DWORD size = DWORD(w) * DWORD(h) * 4;
+            BITMAPFILEHEADER header{}; header.bfType = 0x4D42; header.bfOffBits = sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER); header.bfSize = header.bfOffBits + size;
+            fwrite(&header, sizeof(header), 1, f); fwrite(&info.bmiHeader, sizeof(BITMAPINFOHEADER), 1, f); fwrite(bits, size, 1, f);
+            fclose(f);
+        }
+        DeleteObject(bitmap);
+    }
+    DeleteDC(memory); ReleaseDC(nullptr, screen);
+}
+
 bool run(HWND owner, const Config& config, std::vector<Effect>& effects, int& selected, const std::function<void(const Effect&)>& live,
          const std::function<void(const std::vector<Effect>&)>& save, std::vector<std::wstring>* probe) {
     WNDCLASSW cls{}; cls.hInstance = GetModuleHandleW(nullptr); cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
@@ -661,10 +691,16 @@ bool run(HWND owner, const Config& config, std::vector<Effect>& effects, int& se
     HWND window = CreateWindowExW(WS_EX_DLGMODALFRAME, windowClass, L"Effets lumineux", WS_CAPTION | WS_SYSMENU | WS_VISIBLE | WS_CLIPCHILDREN, x, y, width, height, owner, nullptr, cls.hInstance, &editor);
     if (!window) throw std::runtime_error("Impossible d'ouvrir l'editeur d'effets.");
     if (probe) {
-        // Both kinds of effect: a ready-made one, then a free creation.
-        for (const auto& problem : ui::textOverflows(window)) probe->push_back(L"Effets lumineux : " + problem);
-        for (size_t i = 0; i < editor.effects.size(); ++i) if (editor.effects[i].type == EffectCustom) { editor.show(int(i)); break; }
-        for (const auto& problem : ui::textOverflows(window)) probe->push_back(L"Effets lumineux (création libre) : " + problem);
+        // Each kind of effect: one with colors, the rainbow (no colors), a free creation.
+        auto check = [&](int index, const wchar_t* what) {
+            editor.show(index);
+            UpdateWindow(window);
+            for (const auto& problem : ui::textOverflows(window)) probe->push_back(std::wstring(L"Effets lumineux (") + what + L") : " + problem);
+            snapshot(window, what);
+        };
+        check(0, L"couleur fixe");
+        for (size_t i = 0; i < editor.effects.size(); ++i) if (editor.effects[i].type == EffectRainbow) { check(int(i), L"arc-en-ciel"); break; }
+        for (size_t i = 0; i < editor.effects.size(); ++i) if (editor.effects[i].type == EffectCustom) { check(int(i), L"création libre"); break; }
         DestroyWindow(window);
         return false;
     }

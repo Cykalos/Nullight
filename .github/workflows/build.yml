@@ -34,6 +34,20 @@ jobs:
         # GPU tests use the WARP software rasterizer, so no physical GPU is needed.
         run: ctest --test-dir build -C Release --output-on-failure
 
+      - name: Window snapshots (manual runs)
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force snapshots | Out-Null
+          $env:NULLIGHT_SNAPSHOTS = (Resolve-Path snapshots).Path
+          Start-Process build/Release/Nullight.exe -ArgumentList "--test-ui-layout" -Wait -WorkingDirectory build/Release
+          Add-Type -AssemblyName System.Drawing
+          Get-ChildItem snapshots -Filter *.bmp | ForEach-Object {
+            $png = [IO.Path]::ChangeExtension($_.FullName, 'png')
+            $image = [Drawing.Image]::FromFile($_.FullName); $image.Save($png, [Drawing.Imaging.ImageFormat]::Png); $image.Dispose()
+            "SNAPSHOT-BEGIN $($_.BaseName)"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)); "SNAPSHOT-END"
+          }
+
       - name: Report sensor and overlay tests
         if: always()
         shell: pwsh
