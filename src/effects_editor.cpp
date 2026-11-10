@@ -665,7 +665,8 @@ void snapshot(HWND window, const std::wstring& what) {
         SelectObject(memory, old);
         GdiFlush();
         const std::wstring path = std::wstring(folder) + L"\\effects-" + what + L".bmp";
-        if (FILE* f = _wfopen(path.c_str(), L"wb")) {
+        FILE* f = nullptr;
+        if (_wfopen_s(&f, path.c_str(), L"wb") == 0 && f) {
             const DWORD size = DWORD(w) * DWORD(h) * 4;
             BITMAPFILEHEADER header{}; header.bfType = 0x4D42; header.bfOffBits = sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER); header.bfSize = header.bfOffBits + size;
             fwrite(&header, sizeof(header), 1, f); fwrite(&info.bmiHeader, sizeof(BITMAPINFOHEADER), 1, f); fwrite(bits, size, 1, f);
