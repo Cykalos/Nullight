@@ -3,6 +3,62 @@
 Chaque version est décrite en français puis en anglais.
 Each version is described in French, then in English.
 
+## 0.14.0 — 2026-11-10
+
+### Français
+
+**Création libre : dessiner ses propres effets**
+- Nouveau type d'effet **Création libre**, et bouton **Nouvelle création** dans l'éditeur d'effets. Un effet n'est plus limité aux modèles : on le peint soi-même.
+- **Peindre** : l'aperçu devient une toile. Un clic sur le contour de LED ajoute un repère de couleur ; on le fait glisser pour le déplacer, double-clic pour changer sa couleur, clic droit pour le supprimer. Entre deux repères, les couleurs se fondent (« Dégradé doux ») ou restent nettes.
+- **Étapes** : une création enchaîne jusqu'à 16 étapes peintes, chacune avec sa durée et son fondu vers la suivante. La frise « Étapes » permet d'en ajouter, d'en dupliquer, d'en supprimer et de changer leur ordre.
+- **Mouvement** : « Tours/min » fait tourner tout le dessin autour de l'écran ; « Sens inverse » change le sens ; « Vitesse » accélère ou ralentit toute la séquence. La case « Lecture » joue l'effet complet ; décochée, l'aperçu montre l'étape à peindre.
+- Passer un effet existant en « Création libre » reprend ses couleurs comme point de départ. Un exemple, « Aurore (création libre) », est fourni avec les effets par défaut.
+
+**Éditeur d'effets**
+- Bouton **Enregistrer**. Fermer avec des modifications non enregistrées propose de les enregistrer, de les abandonner ou de rester dans l'éditeur. L'état (« Tout est enregistré » ou non) est affiché en bas.
+- « Fermer » ne change plus l'effet utilisé : le ruban reprend l'effet en cours après avoir montré ceux parcourus dans l'éditeur. Seul « Utiliser cet effet » change d'effet.
+- Baisser le nombre de couleurs puis le remonter retrouve les couleurs d'avant (par exemple pour « Feu de cheminée »). Elles sont gardées dans `Nullight.effects`.
+- Les couleurs sont masquées pour les types qui ne les utilisent pas (Arc-en-ciel). Vitesse et taille sont grisées pour une couleur fixe.
+- Le bouton « Utiliser cet effet » ne s'affiche plus en bouton Windows blanc après un clic sur une case de couleur. Le choix du nombre de couleurs n'est plus coupé (« 3 couleu… »).
+- Fenêtre agrandie (1240 × 760) avec un aperçu plus grand.
+
+**Tableau de bord**
+- L'aperçu des couleurs suit un effet lumineux à 30 images par seconde, aussi fluide que l'aperçu de l'éditeur. En capture d'écran, il reste à 10 images par seconde.
+
+**Compatibilité**
+- Les fichiers `Nullight.effects` de la 0.13.0 se chargent sans changement.
+
+**Tests**
+- Création libre : repères nets et fondus, enchaînement et fondu des étapes, boucle, rotation dans les deux sens, repères non triés refusés, enregistrement et relecture des étapes et des couleurs masquées, lecture des fichiers 0.13.0.
+- Le contrôle des textes coupés couvre l'éditeur dans ses trois présentations (avec couleurs, arc-en-ciel, création libre). Les lancements manuels de l'intégration continue enregistrent une capture de chaque présentation.
+
+### English
+
+**Free creation: draw your own effects**
+- New **Création libre** (free creation) effect type, and a **Nouvelle création** (new creation) button in the effects editor. Effects are no longer limited to templates: you paint them yourself.
+- **Painting**: the preview becomes a canvas. A click on the LED outline adds a color mark; drag it to move it, double-click to change its color, right-click to delete it. Between two marks colors either blend ("Dégradé doux", smooth gradient) or stay sharp.
+- **Scenes**: a creation plays up to 16 painted scenes in turn, each with its own duration and fade into the next one. The "Étapes" (scenes) strip adds, duplicates, deletes and reorders them.
+- **Motion**: "Tours/min" (turns per minute) spins the whole picture around the screen; "Sens inverse" reverses it; "Vitesse" (speed) speeds up or slows down the whole sequence. The "Lecture" (play) box plays the full effect; unchecked, the preview shows the scene being painted.
+- Switching an existing effect to free creation starts from its colors. An example, "Aurore (création libre)", ships with the default effects.
+
+**Effects editor**
+- **Enregistrer** (save) button. Closing with unsaved changes offers to save them, discard them or stay in the editor. The state ("Tout est enregistré", all saved, or not) is shown at the bottom.
+- "Fermer" (close) no longer changes the effect in use: the strip goes back to the current effect after showing the ones browsed in the editor. Only "Utiliser cet effet" (use this effect) switches effects.
+- Lowering the number of colors and raising it again brings the previous colors back (for example in "Feu de cheminée"). They are kept in `Nullight.effects`.
+- Colors are hidden for types that ignore them (rainbow). Speed and size are greyed out for a fixed color.
+- The "Utiliser cet effet" button no longer turns into a white Windows button after clicking a color box. The color count choice is no longer clipped ("3 couleu…").
+- Larger window (1240 × 760) with a bigger preview.
+
+**Dashboard**
+- The color preview follows a lighting effect at 30 frames per second, as smooth as the editor preview. In screen capture it stays at 10 frames per second.
+
+**Compatibility**
+- `Nullight.effects` files from 0.13.0 load unchanged.
+
+**Tests**
+- Free creation: sharp and blended marks, scene sequence and fades, looping, rotation both ways, unsorted marks rejected, saving and loading scenes and hidden colors, loading 0.13.0 files.
+- The clipped-text check covers the editor in its three layouts (with colors, rainbow, free creation). Manual CI runs save a picture of each layout.
+
 ## 0.13.0 — 2026-11-10
 
 ### Français
