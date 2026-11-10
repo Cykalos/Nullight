@@ -8,6 +8,8 @@
 #include "telemetry.h"
 #include "markers.h"
 #include "image.h"
+#include "effects.h"
+#include "effects_editor.h"
 #include <shellapi.h>
 #include <windows.h>
 #include <commctrl.h>
@@ -38,9 +40,22 @@ struct Snapshot {
     std::vector<nl::Color> capturedTarget;
     nl::Zone content{0,0,1,1}; // Picture inside the detected black bars.
 };
+// Engine modes: 0 screen capture, 1-7 LED test patterns, 8 fixed color, 9 effect.
+constexpr int fixedColorMode=8,effectMode=9;
+bool patternMode(int mode){return mode>=1&&mode<=7;}
+bool lightingMode(int mode){return mode>=fixedColorMode;}
+// Color settings per mode: test patterns stay raw; lighting keeps the LED profile and
+// gains (a chosen white must look white) but not the screen-only adjustments.
+void neutralizeForMode(nl::Config& c,int mode){
+    if(mode==0)return;
+    c.contrastStrength=0;c.whiteCompensation=0;c.vibrance=0;
+    if(patternMode(mode))c.ledProfile=0;
+}
 class Engine {
     std::jthread captureThread_,outputThread_;
     std::mutex mutex_;
+
+    nl::Effect effect_;
     Snapshot state_;
     std::vector<nl::Color> target_;
     bool hasTarget_=false;
@@ -57,6 +72,8 @@ public:
     }
     std::pair<uint64_t,uint64_t> revisions(){std::lock_guard lock(mutex_);return {state_.frames,state_.sends};}
     Snapshot snapshot(){std::lock_guard lock(mutex_);return state_;}
+    // Effect shown in the lighting modes; may change while running (live editing).
+    void setEffect(const nl::Effect& effect){effect.validate();std::lock_guard lock(mutex_);effect_=effect;}
     void start(nl::Config c,int mode) {
         stop(false);c.validate();
         // Open before starting any capture. A wrong or busy port must cost no GPU/CPU loop.
@@ -70,7 +87,7 @@ public:
             std::unique_ptr<nl::Capture> capture;
             std::vector<nl::Color> colors(c.count());
             std::vector<nl::Color> rawColors(c.count());
-            auto retry=steady_clock::now(),next=retry;
+            auto retry=steady_clock::now(),next=retry;const auto started=retry;
             nl::NaturalContrast contrast;auto lastColorTime=retry;
             nl::Pacer pacer;
             const auto period=duration_cast<steady_clock::duration>(duration<double>(1.0/cadence));
@@ -89,7 +106,14 @@ public:
                     continue;
                 }
                 const auto begin=steady_clock::now();
-                if(mode) {
+                if(lightingMode(mode)) {
+                    nl::Effect effect;{std::lock_guard lock(mutex_);effect=effect_;}
+                    const auto lit=nl::renderEffect(effect,c.count(),duration<double>(begin-started).count());
+                    // Effects are drawn along the cable; the pipeline works in zone order.
+                    for(size_t i=0;i<lit.size();++i)colors[nl::zoneIndex(i,c)]={nl::srgbToLinear(lit[i].r),nl::srgbToLinear(lit[i].g),nl::srgbToLinear(lit[i].b)};
+                    std::lock_guard lock(mutex_);target_=colors;state_.capturedColors=colors;state_.capturedTarget=colors;hasTarget_=true;state_.frames++;
+                    state_.capture=mode==fixedColorMode?L"Éclairage : couleur fixe":L"Éclairage : "+effect.name;
+                } else if(mode) {
                     std::fill(colors.begin(),colors.end(),nl::Color{});
                     if(mode<5) for(auto& v:colors) v=mode==1?nl::Color{.25f,0,0}:mode==2?nl::Color{0,.25f,0}:mode==3?nl::Color{0,0,.25f}:nl::Color{.25f,.25f,.25f};
                     else if(mode==5) colors[size_t(duration_cast<milliseconds>(begin.time_since_epoch()).count()/400)%colors.size()]={.25f,.25f,.25f};
@@ -142,8 +166,8 @@ public:
             const double fps=c.protocol==2?std::min(double(c.fps),nl::serialMaxFps(c.count(),c.baud)*.8):c.fps;
             auto encodingConfig=c;
             // Physical wiring diagnostics must not be moved by screen-zone mapping.
-            if(mode>=6){encodingConfig.offset=0;encodingConfig.reverse=false;}
-            if(mode!=0){encodingConfig.contrastStrength=0;encodingConfig.whiteCompensation=0;encodingConfig.ledProfile=0;encodingConfig.vibrance=0;} // Calibration patterns remain unmodified.
+            if(mode==6||mode==7){encodingConfig.offset=0;encodingConfig.reverse=false;}
+            neutralizeForMode(encodingConfig,mode); // Calibration patterns remain unmodified.
             while(!stop.stop_requested()) {
                 auto now=steady_clock::now();bool valid;
                 // Reconnect without doing color conversion or capture work while disconnected.
@@ -407,7 +431,7 @@ void paintColorStrip(HDC dc) {
         const auto state=engine.snapshot();
         if(state.colors.size()!=size_t(activeConfig.count())||state.capturedTarget.size()!=state.capturedColors.size()||state.capturedColors.empty())return;
         const bool transitions=SendMessageW(previewTransitions,BM_GETCHECK,0,0)==BST_CHECKED;
-        auto previewConfig=activeConfig;if(activeMode!=0){previewConfig.contrastStrength=0;previewConfig.whiteCompensation=0;previewConfig.ledProfile=0;previewConfig.vibrance=0;}
+        auto previewConfig=activeConfig;neutralizeForMode(previewConfig,activeMode);
         const auto comparison=nl::compareColors(state.capturedColors,transitions?state.colors:state.capturedTarget,previewConfig);
         paintScreenPreview(dc,&comparison,previewConfig);return;
     }
@@ -424,7 +448,7 @@ void paintColorStrip(HDC dc) {
     auto state=engine.snapshot();if(state.colors.empty()||state.colors.size()!=size_t(activeConfig.count()))return;
     const bool transitions=SendMessageW(previewTransitions,BM_GETCHECK,0,0)==BST_CHECKED;
     if(state.capturedTarget.size()!=state.capturedColors.size())return;
-    auto previewConfig=activeConfig;if(activeMode!=0){previewConfig.contrastStrength=0;previewConfig.whiteCompensation=0;previewConfig.ledProfile=0;previewConfig.vibrance=0;}
+    auto previewConfig=activeConfig;neutralizeForMode(previewConfig,activeMode);
     auto comparison=nl::compareColors(state.capturedColors,transitions?state.colors:state.capturedTarget,previewConfig);
     auto draw=[&](std::span<const uint8_t> rgb,int y,bool estimated){
         const size_t count=rgb.size()/3;std::vector<uint32_t> pixels(count);
@@ -570,6 +594,58 @@ void applyOverlay(){
     overlay.show(r,corner,inset,[]{return telemetry.lines();});
     updateOverlayState();
 }
+// Lighting: fixed color and user effects (saved in Nullight.effects, UTF-8).
+std::vector<nl::Effect> effects;int selectedEffect=0;nl::Color fixedColor{1,.78f,.55f};
+HWND lightingButton=nullptr;
+// Mode list: capture, the two lighting modes, then the test patterns.
+int engineMode(int selectionIndex){return selectionIndex==0?0:selectionIndex==1?fixedColorMode:selectionIndex==2?effectMode:std::max(1,selectionIndex-2);}
+std::filesystem::path effectsPath(){return directory()/L"Nullight.effects";}
+void loadEffects(){
+    std::ifstream in(effectsPath(),std::ios::binary);std::string bytes((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
+    if(bytes.size()>=3&&bytes.compare(0,3,"\xEF\xBB\xBF")==0)bytes.erase(0,3);
+    std::wstring text(bytes.size(),L'\0');text.resize(size_t(MultiByteToWideChar(CP_UTF8,0,bytes.data(),int(bytes.size()),text.data(),int(text.size()))));
+    effects=nl::parseEffects(text);if(effects.empty())effects=nl::defaultEffects();
+    selectedEffect=0;const auto chosen=setting(L"effect",L"");
+    for(size_t i=0;i<effects.size();++i)if(effects[i].name==chosen)selectedEffect=int(i);
+    nl::Color c{};if(nl::parseColorHex(setting(L"fixedColor",L"#FFC78C"),c))fixedColor=c;
+}
+void saveEffects(){
+    const auto text=nl::serializeEffects(effects);
+    std::string bytes(size_t(WideCharToMultiByte(CP_UTF8,0,text.data(),int(text.size()),nullptr,0,nullptr,nullptr)),'\0');
+    WideCharToMultiByte(CP_UTF8,0,text.data(),int(text.size()),bytes.data(),int(bytes.size()),nullptr,nullptr);
+    std::ofstream(effectsPath(),std::ios::binary)<<bytes;
+    if(size_t(selectedEffect)<effects.size())WritePrivateProfileStringW(L"Nullight",L"effect",effects[size_t(selectedEffect)].name.c_str(),iniPath().c_str());
+    WritePrivateProfileStringW(L"Nullight",L"fixedColor",nl::colorHex(fixedColor).c_str(),iniPath().c_str());
+}
+nl::Effect lightingEffect(int mode){
+    if(mode==effectMode&&size_t(selectedEffect)<effects.size())return effects[size_t(selectedEffect)];
+    nl::Effect fixed;fixed.name=L"Couleur fixe";fixed.colors={fixedColor};return fixed;
+}
+void updateLightingButton(){
+    if(!lightingButton)return;
+    nl::ui::setText(lightingButton,engineMode(selection(modeControl))==fixedColorMode?L"Couleur…":L"Effets…");
+}
+// The strip follows edits at once when it already shows lighting.
+void applyLightingLive(){if(engine.running()&&lightingMode(activeMode))engine.setEffect(lightingEffect(activeMode));}
+void chooseFixedColor(HWND owner){
+    static COLORREF custom[16]{RGB(255,199,140),RGB(255,255,255),RGB(255,120,30),RGB(30,90,255),RGB(255,0,140),RGB(0,220,255),RGB(140,40,255),RGB(255,40,40)};
+    CHOOSECOLORW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=owner;dialog.lpCustColors=custom;dialog.Flags=CC_FULLOPEN|CC_RGBINIT|CC_ANYCOLOR;
+    dialog.rgbResult=RGB(int(fixedColor.r*255+.5f),int(fixedColor.g*255+.5f),int(fixedColor.b*255+.5f));
+    if(!ChooseColorW(&dialog))return;
+    fixedColor={GetRValue(dialog.rgbResult)/255.f,GetGValue(dialog.rgbResult)/255.f,GetBValue(dialog.rgbResult)/255.f};
+    saveEffects();applyLightingLive();
+}
+void openEffects(HWND owner){
+    auto edited=effects;int chosen=selectedEffect;
+    const bool use=nl::editEffects(owner,hasConfig?activeConfig:readConfig(),edited,chosen,[](const nl::Effect& e){if(engine.running()&&activeMode==effectMode)engine.setEffect(e);});
+    effects=std::move(edited);if(effects.empty())effects=nl::defaultEffects();
+    selectedEffect=std::clamp(chosen,0,int(effects.size())-1);saveEffects();
+    if(use){
+        SendMessageW(modeControl,CB_SETCURSEL,2,0);updateLightingButton();
+        WritePrivateProfileStringW(L"Nullight",L"mode",L"2",iniPath().c_str());
+        SendMessageW(owner,WM_COMMAND,MAKEWPARAM(101,BN_CLICKED),0);
+    }else applyLightingLive(); // Back to the selected effect after previewing others.
+}
 RECT capturedMonitor(){
     const auto& c=hasConfig?activeConfig:extraSettings;
     if(size_t(c.monitor)<screenList.size())return screenList[size_t(c.monitor)].desc.DesktopCoordinates;
@@ -582,7 +658,7 @@ nl::ScreenMarkers::Ring liveRing(){
     const auto s=engine.snapshot();
     if(!engine.running()||s.colors.size()!=size_t(activeConfig.count())){ring.colors.assign(ring.points.size(),RGB(40,40,40));return ring;}
     auto c=activeConfig;c.order="RGB";
-    if(activeMode!=0){c.contrastStrength=0;c.whiteCompensation=0;c.ledProfile=0;c.vibrance=0;}
+    neutralizeForMode(c,activeMode);
     const auto bytes=nl::encode(s.colors,c);ring.colors.resize(bytes.size()/3);
     for(size_t i=0;i<ring.colors.size();++i){const auto e=nl::estimateLedSrgb({bytes[i*3]/255.f,bytes[i*3+1]/255.f,bytes[i*3+2]/255.f},c);ring.colors[i]=RGB(int(e.r*255+.5f),int(e.g*255+.5f),int(e.b*255+.5f));}
     return ring;
@@ -675,6 +751,7 @@ int verifyUILayout(HWND window){
         if(pass<2&&(p==0||p==1||p==3)){GdiFlush();BITMAPFILEHEADER file{};file.bfType=0x4d42;file.bfOffBits=sizeof(file)+sizeof(BITMAPINFOHEADER);file.bfSize=file.bfOffBits+1180*790*4;std::ofstream image(directory()/(L"ui-page-"+std::to_wstring(p)+(pass?L"-expanded.bmp":L"-collapsed.bmp")),std::ios::binary);image.write(reinterpret_cast<char*>(&file),sizeof(file));image.write(reinterpret_cast<char*>(&info.bmiHeader),sizeof(info.bmiHeader));image.write(static_cast<char*>(pixels),1180*790*4);}
     }
     for(const auto& problem:nl::editorTextOverflows(window,hasConfig?activeConfig:nl::Config{})){log<<"Text overflow, editor "<<utf8(problem)<<"\n";++errors;}
+    for(const auto& problem:nl::effectsEditorTextOverflows(window,hasConfig?activeConfig:nl::Config{})){log<<"Text overflow, editor "<<utf8(problem)<<"\n";++errors;}
     log<<"Layout errors: "<<errors<<". 24 page/sidebar combinations and 4 editors; offscreen rendering only.\n";
     SelectObject(dc,previous);DeleteObject(bitmap);DeleteDC(dc);ReleaseDC(nullptr,screen);return errors?1:0;
 }
@@ -739,6 +816,8 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         case WM_COMMAND:
             if(LOWORD(wp)==112&&HIWORD(wp)==BN_CLICKED){nl::ui::setMotionEnabled(SendMessageW(reinterpret_cast<HWND>(lp),BM_GETCHECK,0,0)==BST_CHECKED);WritePrivateProfileStringW(L"Nullight",L"animatedTheme",nl::ui::motionEnabled()?L"1":L"0",iniPath().c_str());return 0;}
             if(LOWORD(wp)==111&&HIWORD(wp)==BN_CLICKED){bool on=SendMessageW(previewTransitions,BM_GETCHECK,0,0)==BST_CHECKED;nl::ui::setText(previewAfterLabel,on?L"En transition":L"Après réglages");nl::ui::setText(previewDetail,on?L"Transitions visibles : les deux lignes peuvent différer dans le temps.":L"Même image sur les deux lignes · clique une case pour voir sa LED.");RECT r=contentRect(previewArea());InvalidateRect(hwnd,&r,FALSE);return 0;}
+            if(LOWORD(wp)==115&&HIWORD(wp)==CBN_SELCHANGE){updateLightingButton();WritePrivateProfileStringW(L"Nullight",L"mode",std::to_wstring(selection(modeControl)).c_str(),iniPath().c_str());return 0;}
+            if(LOWORD(wp)==114&&HIWORD(wp)==BN_CLICKED){if(engineMode(selection(modeControl))==fixedColorMode)chooseFixedColor(hwnd);else openEffects(hwnd);return 0;}
             if(LOWORD(wp)==113&&HIWORD(wp)==CBN_SELCHANGE){
                 WritePrivateProfileStringW(L"Nullight",L"previewShape",std::to_wstring(selection(previewShape)).c_str(),iniPath().c_str());
                 applyPreviewShape();return 0;
@@ -754,7 +833,7 @@ LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
                 return 0;
             }
             if(HIWORD(wp)==BN_CLICKED)switch(LOWORD(wp)) {
-                case 101: {auto c=readConfig();saveSettings();engine.start(c,selection(modeControl));activeMode=selection(modeControl);activeConfig=c;hasConfig=true;refreshSummary();showPage(0);return 0;}
+                case 101: {auto c=readConfig();saveSettings();const int mode=engineMode(selection(modeControl));engine.setEffect(lightingEffect(mode));engine.start(c,mode);activeMode=mode;activeConfig=c;hasConfig=true;refreshSummary();showPage(0);return 0;}
                 case 102: {screenMarkers.hideZone();previewSelected=-1;engine.stop();nl::ui::setText(statusWindow,engine.snapshot().output.c_str());refreshSummary();InvalidateRect(hwnd,nullptr,FALSE);return 0;}
                 case 103: exportReport();return 0;
                 case 105: showPattern();return 0;
@@ -960,6 +1039,23 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int show) {
         if(before.sends==0||after.colors.size()!=size_t(config.count())||test.running())return 1;
         for(const auto& c:after.colors)if(c.r!=0||c.g!=0||c.b!=0)return 1;
         return after.output==L"Simulation arrêtée"?0:1;
+    }
+    if(std::wstring(args)==L"--test-lighting") {
+        // Fixed red reaches every LED; a running effect follows live edits and moves.
+        Engine test;nl::Config config;config.protocol=0;config.smoothMs=0;
+        nl::Effect red;red.colors={{1,0,0}};test.setEffect(red);test.start(config,fixedColorMode);
+        const auto deadline=steady_clock::now()+seconds(3);
+        auto lit=[&]{const auto s=test.snapshot();if(s.colors.size()!=size_t(config.count()))return false;for(const auto& c:s.colors)if(c.r<.9f||c.g>.05f||c.b>.05f)return false;return true;};
+        while(!lit()&&steady_clock::now()<deadline)std::this_thread::sleep_for(milliseconds(10));
+        if(!lit()||test.snapshot().capture!=L"Éclairage : couleur fixe"){test.stop();return 1;}
+        test.stop();
+        nl::Effect rainbow;rainbow.name=L"Test";rainbow.type=nl::EffectRainbow;rainbow.speed=5;test.setEffect(rainbow);test.start(config,effectMode);
+        std::this_thread::sleep_for(milliseconds(300));const auto first=test.snapshot();
+        std::this_thread::sleep_for(milliseconds(300));const auto second=test.snapshot();
+        test.setEffect(red);std::this_thread::sleep_for(milliseconds(200));
+        const bool moving=first.colors.size()==second.colors.size()&&!first.colors.empty()&&std::abs(first.colors[0].g-second.colors[0].g)+std::abs(first.colors[0].b-second.colors[0].b)+std::abs(first.colors[0].r-second.colors[0].r)>.01f;
+        const bool followed=lit();test.stop();
+        return moving&&followed&&first.capture==L"Éclairage : Test"?0:1;
     }
     SetThreadDescription(GetCurrentThread(),L"Nullight interface");
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
