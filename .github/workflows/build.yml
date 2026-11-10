@@ -45,7 +45,10 @@ jobs:
           Get-ChildItem snapshots -Filter *.bmp | ForEach-Object {
             $png = [IO.Path]::ChangeExtension($_.FullName, 'png')
             $image = [Drawing.Image]::FromFile($_.FullName); $image.Save($png, [Drawing.Imaging.ImageFormat]::Png); $image.Dispose()
-            "SNAPSHOT-BEGIN $($_.BaseName)"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)); "SNAPSHOT-END"
+            $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($png))
+            "SNAPSHOT-BEGIN $($_.BaseName)"
+            for ($i = 0; $i -lt $text.Length; $i += 2000) { $text.Substring($i, [Math]::Min(2000, $text.Length - $i)) }
+            "SNAPSHOT-END"
           }
 
       - name: Report sensor and overlay tests
