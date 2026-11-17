@@ -3,6 +3,24 @@
 Chaque version est décrite en français puis en anglais.
 Each version is described in French, then in English.
 
+## 0.14.1 — 2026-11-17
+
+### Français
+
+**Contrôleur USB qui ne répond plus**
+- Après un incident USB (par exemple Ctrl+Alt+Suppr ou une mise en veille), certains pilotes USB-série (CH340, CP210x…) refusent les réglages du port. Nullight affichait alors « Debit USB refuse par le pilote » et ne démarrait pas, même après un redémarrage du logiciel.
+- Nullight fait désormais trois essais d'ouverture, en rouvrant le port et en repartant de réglages propres, ce qui suffit quand le pilote se débloque seul.
+- Si le pilote reste bloqué, le ruban démarre quand même : la carte « Suivi » indique le problème avec le code d'erreur Windows et le conseil de débrancher puis rebrancher le câble USB du contrôleur. Nullight réessaie toutes les 5 s et reprend l'envoi dès que le contrôleur répond, sans clic supplémentaire.
+- Un port absent, mal choisi ou déjà utilisé par un autre programme reste signalé tout de suite au démarrage.
+
+### English
+
+**USB controller that stops answering**
+- After a USB incident (for example Ctrl+Alt+Del or sleep), some USB-serial drivers (CH340, CP210x…) reject the port settings. Nullight then showed "Debit USB refuse par le pilote" (USB rate rejected by the driver) and would not start, even after restarting the app.
+- Nullight now makes three attempts, reopening the port and starting from clean settings, which is enough when the driver recovers by itself.
+- If the driver stays stuck, the strip starts anyway: the status card shows the problem with the Windows error code and advises unplugging and replugging the controller's USB cable. Nullight retries every 5 s and resumes sending as soon as the controller answers, with no extra click.
+- A missing port, a wrong port or a port used by another program is still reported right away at start.
+
 ## 0.14.0 — 2026-11-10
 
 ### Français

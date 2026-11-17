@@ -1,10 +1,15 @@
-NULLIGHT 0.14.0 — VERSION DE TEST WINDOWS
+NULLIGHT 0.14.1 — VERSION DE TEST WINDOWS
 
 Quitte l'ancienne version et Hyperion pour libérer COM4.
 Lance Nullight.exe en conservant les autres fichiers de ce dossier.
 Tes réglages enregistrés précédemment sont conservés.
 Appliquer et démarrer lance l'Ambilight ; réduis ensuite la fenêtre pour jouer.
 Arrêter et éteindre arrête la capture et tente d'éteindre le ruban.
+
+LED FIGÉES (pilote USB bloqué) — 0.14.1
+Si les LED restent figées et que la carte Suivi indique « le
+pilote USB ne repond plus » : débrancher puis rebrancher le
+câble USB du contrôleur. Nullight reprend seul en 5 s.
 
 COULEUR FIXE ET EFFETS — 0.13.0
 Tableau de bord > Mode : « Couleur fixe » ou « Effet lumineux »,

@@ -57,21 +57,38 @@ Output::Output(const Config& c):impl_(std::make_unique<Impl>()) {
         if(InetPtonW(AF_INET,c.host.c_str(),&impl_->address.sin_addr)!=1) throw std::runtime_error("DDP : entrez une adresse IPv4, par exemple 192.168.1.50.");
     } else if(c.protocol==2) {
         auto path=L"\\\\.\\"+c.serial;
-        impl_->port=CreateFileW(path.c_str(),GENERIC_WRITE|GENERIC_READ,0,nullptr,OPEN_EXISTING,FILE_FLAG_OVERLAPPED,nullptr);
-        if(impl_->port==INVALID_HANDLE_VALUE) {
-            const auto error=GetLastError();
-            throw std::runtime_error(serialOpenError(c.serial,error));
+        // A driver left in a bad state can refuse its settings once and accept them
+        // after the port is reopened: three attempts, the later ones from a clean DCB.
+        DWORD failure=0;const char* step="";
+        for(int attempt=0;attempt<3;++attempt) {
+            if(attempt){Sleep(300);}
+            impl_->port=CreateFileW(path.c_str(),GENERIC_WRITE|GENERIC_READ,0,nullptr,OPEN_EXISTING,FILE_FLAG_OVERLAPPED,nullptr);
+            if(impl_->port==INVALID_HANDLE_VALUE) {
+                const auto error=GetLastError();
+                throw std::runtime_error(serialOpenError(c.serial,error));
+            }
+            DWORD errors=0;COMSTAT status{};
+            ClearCommError(impl_->port,&errors,&status);
+            PurgeComm(impl_->port,PURGE_TXABORT|PURGE_RXABORT|PURGE_TXCLEAR|PURGE_RXCLEAR);
+            DCB dcb{}; dcb.DCBlength=sizeof(dcb);
+            if(attempt==0&&!GetCommState(impl_->port,&dcb)){failure=GetLastError();step="lecture des reglages";CloseHandle(impl_->port);impl_->port=INVALID_HANDLE_VALUE;continue;}
+            if(attempt>0){dcb=DCB{};dcb.DCBlength=sizeof(dcb);dcb.XonLim=2048;dcb.XoffLim=512;dcb.XonChar=0x11;dcb.XoffChar=0x13;}
+            dcb.BaudRate=DWORD(c.baud); dcb.ByteSize=8; dcb.Parity=NOPARITY; dcb.StopBits=ONESTOPBIT;
+            dcb.fBinary=TRUE; dcb.fParity=FALSE; dcb.fOutxCtsFlow=FALSE; dcb.fOutxDsrFlow=FALSE;
+            dcb.fDtrControl=DTR_CONTROL_DISABLE; dcb.fDsrSensitivity=FALSE; dcb.fOutX=FALSE;dcb.fInX=FALSE;
+            dcb.fRtsControl=RTS_CONTROL_DISABLE; dcb.fAbortOnError=FALSE;
+            COMMTIMEOUTS timeout{}; timeout.WriteTotalTimeoutConstant=100;
+            if(!SetCommState(impl_->port,&dcb)){failure=GetLastError();step="debit refuse";}
+            else if(!SetCommTimeouts(impl_->port,&timeout)){failure=GetLastError();step="delai refuse";}
+            else if(!SetupComm(impl_->port,16384,16384)){failure=GetLastError();step="tampons refuses";}
+            else {failure=0;break;}
+            CloseHandle(impl_->port);impl_->port=INVALID_HANDLE_VALUE;
         }
-        DCB dcb{}; dcb.DCBlength=sizeof(dcb);
-        if(!GetCommState(impl_->port,&dcb)) throw std::runtime_error("Lecture des reglages USB impossible.");
-        dcb.BaudRate=DWORD(c.baud); dcb.ByteSize=8; dcb.Parity=NOPARITY; dcb.StopBits=ONESTOPBIT;
-        dcb.fBinary=TRUE; dcb.fParity=FALSE; dcb.fOutxCtsFlow=FALSE; dcb.fOutxDsrFlow=FALSE;
-        dcb.fDtrControl=DTR_CONTROL_DISABLE; dcb.fDsrSensitivity=FALSE; dcb.fOutX=FALSE;dcb.fInX=FALSE;
-        dcb.fRtsControl=RTS_CONTROL_DISABLE; dcb.fAbortOnError=FALSE;
-        if(!SetCommState(impl_->port,&dcb)) throw std::runtime_error("Debit USB refuse par le pilote.");
-        COMMTIMEOUTS timeout{}; timeout.WriteTotalTimeoutConstant=100;
-        if(!SetCommTimeouts(impl_->port,&timeout)) throw std::runtime_error("Delai USB impossible a configurer.");
-        if(!SetupComm(impl_->port,16384,16384)) throw std::runtime_error("Tampons USB indisponibles.");
+        if(failure) {
+            std::string port;for(auto ch:c.serial)port.push_back(char(ch));
+            throw OutputUnavailable(port+" : le pilote USB ne repond plus ("+step+", erreur Windows "+std::to_string(failure)+
+                "). Debranchez puis rebranchez le cable USB du controleur LED.");
+        }
         PurgeComm(impl_->port,PURGE_RXCLEAR|PURGE_TXCLEAR);
         impl_->event=CreateEventW(nullptr,TRUE,FALSE,nullptr);
         if(!impl_->event) throw std::runtime_error("Evenement USB indisponible.");

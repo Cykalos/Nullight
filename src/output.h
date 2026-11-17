@@ -1,10 +1,15 @@
 #pragma once
 #include "core.h"
 #include <memory>
+#include <stdexcept>
 
 namespace nl {
 std::vector<std::wstring> serialPorts();
 std::string serialOpenError(const std::wstring& port, unsigned long error);
+// The port exists but its USB driver does not answer (for example after a USB
+// hiccup or a session switch). The engine keeps running and retries; unplugging and
+// replugging the controller usually brings the driver back.
+struct OutputUnavailable : std::runtime_error { using std::runtime_error::runtime_error; };
 class Output {
     struct Impl;
     std::unique_ptr<Impl> impl_;

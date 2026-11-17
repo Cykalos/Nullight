@@ -78,10 +78,14 @@ public:
     void start(nl::Config c,int mode) {
         stop(false);c.validate();
         // Open before starting any capture. A wrong or busy port must cost no GPU/CPU loop.
-        auto initialOutput=std::make_unique<nl::Output>(c);
-        outputReady_=true;
+        // A missing port or a bad setting stops here. A port whose driver does not
+        // answer starts anyway: the output worker retries until the controller is back.
+        std::unique_ptr<nl::Output> initialOutput;std::wstring unavailable;
+        try{initialOutput=std::make_unique<nl::Output>(c);}
+        catch(const nl::OutputUnavailable& e){unavailable=wide(e.what())+L" | nouvel essai dans 5 s";}
+        outputReady_=initialOutput!=nullptr;
         const double cadence=std::min(double(c.captureFps),c.protocol==2?std::min(double(c.fps),nl::serialMaxFps(c.count(),c.baud)*.8):double(c.fps));
-        { std::lock_guard lock(mutex_);state_={};target_.assign(c.count(),{});hasTarget_=false; }
+        { std::lock_guard lock(mutex_);state_={};target_.assign(c.count(),{});hasTarget_=false;if(!unavailable.empty()){state_.output=unavailable;state_.reconnects=1;} }
         captureThread_=std::jthread([this,c,mode,cadence](std::stop_token stop){
             SetThreadDescription(GetCurrentThread(),L"Nullight capture");
             SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);
@@ -161,7 +165,7 @@ public:
             nl::Pacer pacer;
             std::unique_ptr<nl::Output> output=std::move(initial);
             std::vector<nl::Color> target(c.count()),smoothed(c.count());
-            auto previous=steady_clock::now(),next=previous,retry=previous,ready=previous;
+            auto previous=steady_clock::now(),next=previous,retry=previous+(output?seconds(0):seconds(5)),ready=previous;
             if(c.protocol==2)ready+=milliseconds(1500);
             bool initialized=false;
             const double fps=c.protocol==2?std::min(double(c.fps),nl::serialMaxFps(c.count(),c.baud)*.8):c.fps;
